@@ -22,6 +22,11 @@ It is inspired by [formann](https://github.com/jervell/formann). Formann is cons
 | Browser exposure | Loopback binding does not stop other web pages in the browser. One filter refuses foreign `Host` headers (DNS rebinding) and foreign `Origin`s on state-changing requests (cross-site posts). |
 | Scope | Multiple repos from the start. Top-level concept is a "project" that points at one or more repos and optionally a Projects board. |
 | Agent execution | One Docker container per run, Claude CLI in headless mode, as formann does. |
+| GitHub and the agent | The container holds no GitHub credentials. The daemon reads the issue and its comments into the prompt, and after a successful run pushes the agent's commits as a new branch, opens a pull request that references the issue, and posts the agent's closing message as a comment. A run that fails, is stopped or times out sends nothing. |
+| Claude credential | A long-lived subscription token from `claude setup-token`, read from `SHIFTLEAD_CLAUDE_TOKEN` or the keychain (service `shiftlead-claude`) when a run starts, and passed to the container through the environment. |
+| Skills | Owned by Shiftlead, not by a repo or the host. Each is one `SKILL.md` stored in SQLite and mounted read-only into the run's container, where the prompt invokes it as a slash command. |
+| Container image | A default image built by Shiftlead from a bundled Dockerfile on first use; a repo can name its own image built on top of it. |
+| Run limits | A Stop button, a 60-minute limit, and a 15-minute limit on silence. One active run per issue, enforced by a unique index. Runs left running by a restart are marked interrupted. |
 | Baseline prompt | Every skill inherits a shared preamble: read the issue and its full comment history, then decide the next step. A skill adds only its own job. |
 
 ## Concepts
@@ -67,8 +72,11 @@ It is inspired by [formann](https://github.com/jervell/formann). Formann is cons
 
 - The container mounts a separate clone of the repo, never the working copy.
 - The agent commits locally; the daemon on the host moves the commits. No push credentials inside the container.
+- After a run the clone is the agent's, so the host never runs git inside it: its config and hooks could run anything. Commits are fetched out of it into a bare repo the daemon created, and pushed from there to a URL the daemon chose.
+- Headless runs end when the agent stops talking. Scheduling tools and background shells are switched off, or the agent would wait for a resume that never comes.
+- The outcome comes from the final `result` event's `is_error`, never from its wording or subtype: a failed run can still call itself "success". Lines of the event stream that do not parse are skipped.
 - The Claude OAuth token is read from the OS keychain and passed as an environment variable through a pipe, not on the command line or in a file.
-- The sandbox network blocks private address ranges.
+- The sandbox network blocks private address ranges. Docker Desktop forgets the rules on restart, so the daemon re-applies them before every run and does not start the agent if that fails.
 - When minting a GitHub App token for a run, restrict it to the repo that run works on.
 - One container image per repo, since toolchains differ.
 
@@ -88,7 +96,7 @@ Each slice leaves the app runnable.
 1. **Skeleton**: Spring Boot app with SQLite and Flyway, serving one page on `127.0.0.1`.
 2. **Projects and GitHub read access**: create a project by pasting a repo (it is named after the repo and can be renamed), add and remove further repos, authenticate with a personal token behind the GitHub interface, and show each repo's live status. No issue list: GitHub is where issues are worked on, so Shiftlead only links to them from events and runs.
 3. **Skill library**: create, edit and delete skills (a name and a prompt), and enable them per project. No triggers yet.
-4. **Manual run**: a "run now" button that starts one skill on one issue in a container, streams the log to the page, records the outcome. Done before the poller because it carries the most risk (Docker, the Claude CLI, its event stream) and is the first point where the app does useful work.
+4. **Manual run**: paste an issue URL and choose a skill; the run happens in a container, streams its log to the page, and ends in a comment and, if there are commits, a pull request. Done before the poller because it carries the most risk (Docker, the Claude CLI, its event stream) and is the first point where the app does useful work. Starting a run is one operation that triggers will call too.
 5. **Poller and events**: poll with `since` and ETags, store deduplicated events, show an event feed.
 6. **Triggers**: connect events and schedules to skill bindings, with debounce, one run per issue, and the self-comment filter.
 7. **Triage skill and baseline prompt**: the first real skill, working on the TODO column of a board.
