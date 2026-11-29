@@ -1,0 +1,22 @@
+{
+  "id": 1296269,
+  "node_id": "MDEwOlJlcG9zaXRvcnkxMjk2MjY5",
+  "name": "Hello-World",
+  "full_name": "octocat/Hello-World",
+  "private": false,
+  "html_url": "https://github.com/octocat/Hello-World",
+  "description": "My first repository on GitHub!",
+  "fork": false,
+  "url": "https://api.github.com/repos/octocat/Hello-World",
+  "default_branch": "master",
+  "open_issues_count": 7597,
+  "visibility": "public",
+  "archived": false,
+  "disabled": false,
+  "updated_at": "2026-11-29T12:25:23Z",
+  "owner": {
+    "login": "octocat",
+    "id": 583231,
+    "type": "User"
+  }
+}
