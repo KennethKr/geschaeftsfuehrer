@@ -27,7 +27,7 @@
         </ul>
         <form method="post" th:action="${reposUrl}" th:attr="hx-post=${reposUrl}"
               hx-target="#repos" hx-swap="outerHTML">
-            <label>Add repo <input name="repo" required placeholder="owner/name or GitHub URL" autocomplete="off"></label>
+            <label>Add repo <input name="repo" required placeholder="GitHub repo URL or owner/name" autocomplete="off"></label>
             <button>Add</button>
             <p class="problem" th:if="${repoProblem}" th:text="${repoProblem}">problem</p>
         </form>
