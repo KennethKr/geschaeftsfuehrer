@@ -1,9 +1,19 @@
 package shiftlead;
 
 import shiftlead.github.RepoRef;
+import shiftlead.run.DockerSandbox;
 
-/** A GitHub repo as we last saw it. {@code githubId} is its identity; owner and name are for display. */
-record Repo(long id, long githubId, String owner, String name, boolean isPrivate) {
+/**
+ * A GitHub repo as we last saw it. {@code githubId} is its identity; owner and name are for display.
+ * {@code image} is the container image its runs use, or null for the default.
+ */
+record Repo(long id, long githubId, String owner, String name, boolean isPrivate, String image) {
+
+    /** The container image runs on this repo use. */
+    public String imageOrDefault() {
+        return image == null ? DockerSandbox.DEFAULT_IMAGE : image;
+    }
+
 
     RepoRef ref() {
         return new RepoRef(owner, name);

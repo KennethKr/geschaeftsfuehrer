@@ -90,7 +90,7 @@ class AppTest extends AppTestBase {
         assertThat(created.statusCode()).isEqualTo(200);
         assertThat(created.uri().getPath()).matches("/projects/\\d+");
         assertThat(GITHUB.requests())
-                .containsExactly(new GitHubStub.Request("/repos/octocat/Hello-World", "Bearer " + TOKEN));
+                .containsExactly(GitHubStub.Request.get("/repos/octocat/Hello-World", "Bearer " + TOKEN));
         assertThat(created.body())
                 .contains("<h1>octocat/Hello-World</h1>")
                 .contains("href=\"https://github.com/octocat/Hello-World\"")

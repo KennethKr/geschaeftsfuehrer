@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Run ' + ${run.id()} + ' · Shiftlead')}"></head>
+<body>
+<nav th:replace="~{layout :: nav}"></nav>
+<main>
+    <p><a th:href="@{/projects/{id}(id=${run.projectId()})}">Back to the project</a></p>
+    <h1 th:text="'Run ' + ${run.id()}">Run 1</h1>
+    <dl>
+        <dt>Issue</dt>
+        <dd><a th:href="${run.issueUrl()}" th:text="${run.issue()}">owner/name#1</a>
+            <span th:text="${run.issueTitle()}">title</span></dd>
+        <dt>Skill</dt>
+        <dd th:text="${run.skillName()}">skill</dd>
+        <dt>Started by</dt>
+        <dd th:text="${run.trigger()}">manual</dd>
+        <dt>Status</dt>
+        <dd><span class="status" th:classappend="'run-' + ${run.status().stored()}"
+                  th:text="${run.status().label()}">Running</span>
+            <span class="problem" th:if="${run.detail()}" th:text="${run.detail()}">detail</span></dd>
+        <dt>Started</dt>
+        <dd th:text="${run.startedAt()}">time</dd>
+        <dt th:if="${run.finishedAt()}">Finished</dt>
+        <dd th:if="${run.finishedAt()}" th:text="${run.finishedAt()}">time</dd>
+        <dt th:if="${run.branch()}">Branch</dt>
+        <dd th:if="${run.branch()}" th:text="${run.branch()}">branch</dd>
+        <dt th:if="${run.pullRequestUrl()}">Pull request</dt>
+        <dd th:if="${run.pullRequestUrl()}"><a th:href="${run.pullRequestUrl()}" th:text="${run.pullRequestUrl()}">url</a></dd>
+        <dt th:if="${run.commentUrl()}">Comment</dt>
+        <dd th:if="${run.commentUrl()}"><a th:href="${run.commentUrl()}" th:text="${run.commentUrl()}">url</a></dd>
+    </dl>
+
+    <form method="post" th:if="${run.running()}" th:action="@{/runs/{id}/stop(id=${run.id()})}">
+        <button>Stop</button>
+    </form>
+
+    <th:block th:if="${run.result()}">
+        <h2>Result</h2>
+        <div class="result" th:text="${run.result()}">result</div>
+    </th:block>
+
+    <h2>Log</h2>
+    <!-- A finished run shows its log from the file. A running one streams it, then reloads itself when done. -->
+    <div class="log" th:unless="${run.running()}" th:text="${log}">log</div>
+    <div th:if="${run.running()}" hx-ext="sse" th:attr="sse-connect=@{/runs/{id}/events(id=${run.id()})}"
+         sse-close="done">
+        <div class="log" sse-swap="log" hx-swap="beforeend"></div>
+        <div th:attr="hx-get=@{/runs/{id}(id=${run.id()})}" hx-trigger="sse:done" hx-select="main"
+             hx-target="main" hx-swap="outerHTML"></div>
+    </div>
+</main>
+</body>
+</html>

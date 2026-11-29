@@ -11,7 +11,7 @@ import shiftlead.github.GitHubRepo;
 @Repository
 class ProjectStore {
 
-    private static final String REPO_COLUMNS = "repo.id, repo.github_id, repo.owner, repo.name, repo.private";
+    private static final String REPO_COLUMNS = "repo.id, repo.github_id, repo.owner, repo.name, repo.private, repo.image";
 
     private final JdbcClient jdbc;
 
@@ -74,8 +74,13 @@ class ProjectStore {
         jdbc.sql("delete from project_repo where project_id = ? and repo_id = ?").params(projectId, repoId).update();
     }
 
+    /** Sets the container image the repo's runs use; null goes back to the default. */
+    void image(long repoId, String image) {
+        jdbc.sql("update repo set image = ? where id = ?").params(image, repoId).update();
+    }
+
     private static Repo repo(java.sql.ResultSet row, int rowNumber) throws java.sql.SQLException {
         return new Repo(row.getLong("id"), row.getLong("github_id"), row.getString("owner"),
-                row.getString("name"), row.getBoolean("private"));
+                row.getString("name"), row.getBoolean("private"), row.getString("image"));
     }
 }

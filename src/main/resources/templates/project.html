@@ -23,6 +23,13 @@
                       hx-trigger="load" hx-swap="outerHTML">checking…</span>
                 <button type="button" th:attr="hx-delete=${reposUrl} + '/' + ${repo.id()}"
                         hx-target="#repos" hx-swap="outerHTML">Remove</button>
+                <form class="inline" method="post" th:action="${reposUrl} + '/' + ${repo.id()} + '/image'"
+                      th:attr="hx-post=${reposUrl} + '/' + ${repo.id()} + '/image'"
+                      hx-target="#repos" hx-swap="outerHTML">
+                    <label>Image <input name="image" autocomplete="off" th:value="${repo.image()}"
+                                        th:placeholder="${repo.imageOrDefault()}"></label>
+                    <button>Set</button>
+                </form>
             </li>
         </ul>
         <form method="post" th:action="${reposUrl}" th:attr="hx-post=${reposUrl}"
@@ -30,8 +37,35 @@
             <label>Add repo <input name="repo" required placeholder="GitHub repo URL or owner/name" autocomplete="off"></label>
             <button>Add</button>
             <p class="problem" th:if="${repoProblem}" th:text="${repoProblem}">problem</p>
+            <p class="problem" th:if="${imageProblem}" th:text="${imageProblem}">problem</p>
         </form>
     </section>
+
+    <h2>Run a skill</h2>
+    <p th:if="${skills.isEmpty()}">No skills yet. <a th:href="@{/skills/new}">Create one</a> to run it on an issue.</p>
+    <form method="post" th:unless="${skills.isEmpty()}" th:action="@{/projects/{id}/runs(id=${project.id()})}">
+        <label>Issue <input name="issue" required placeholder="GitHub issue URL" autocomplete="off"
+                            th:value="${typedIssue}"></label>
+        <label>Skill
+            <select name="skill" required>
+                <option th:each="skill : ${skills}" th:value="${skill.id()}" th:text="${skill.name()}">skill</option>
+            </select>
+        </label>
+        <button>Run now</button>
+        <p class="problem" th:if="${runProblem}" th:text="${runProblem}">problem</p>
+    </form>
+
+    <h2>Recent runs</h2>
+    <p th:if="${runs.isEmpty()}">No runs yet.</p>
+    <ul th:unless="${runs.isEmpty()}">
+        <li th:each="run : ${runs}">
+            <a th:href="@{/runs/{id}(id=${run.id()})}" th:text="'Run ' + ${run.id()}">Run 1</a>
+            <span th:text="${run.skillName()} + ' on ' + ${run.issue()}">skill on owner/name#1</span>
+            <span class="status" th:classappend="'run-' + ${run.status().stored()}"
+                  th:text="${run.status().label()}">Running</span>
+            <span class="status" th:text="${run.startedAt()}">started</span>
+        </li>
+    </ul>
 </main>
 <span th:remove="all">
     <span th:fragment="status" class="status" th:classappend="${status.ok()} ? 'ok' : 'problem'"

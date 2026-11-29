@@ -26,6 +26,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import shiftlead.github.GitHubStub;
+import shiftlead.run.TestDocker;
+import shiftlead.run.TestGit;
 
 /**
  * Drives the whole app over real HTTP, with a stub standing in for GitHub.
@@ -36,9 +38,16 @@ import shiftlead.github.GitHubStub;
 abstract class AppTestBase {
 
     static final String TOKEN = "ghp_test-token-never-logged";
-    static final Path DATA_DIR = newTempDir().resolve("data");
+    static final String CLAUDE_TOKEN = "sk-ant-oat01-test-never-logged";
+    static final Path TEMP = newTempDir();
+    static final Path DATA_DIR = TEMP.resolve("data");
     static final GitHubStub GITHUB = new GitHubStub();
+    static final TestDocker DOCKER = new TestDocker(TEMP.resolve("docker"));
+    /** Stands in for GitHub's git side. Its default branch matches the recorded repo answer. */
+    static final Path GIT_REMOTE = TEMP.resolve("github/octocat/Hello-World.git");
+    static final String GIT_URL = TestGit.remote(TEMP.resolve("github"), "octocat", "Hello-World", "master");
     static volatile String token;
+    static volatile String claudeToken;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -48,6 +57,13 @@ abstract class AppTestBase {
         registry.add("shiftlead.github.token", () -> token);
         // Never read the developer's real keychain from tests.
         registry.add("shiftlead.github.keychain", () -> "false");
+        registry.add("shiftlead.claude.keychain", () -> "false");
+        registry.add("shiftlead.claude.token", () -> claudeToken);
+        registry.add("shiftlead.github.git-url", () -> GIT_URL);
+        // Never start a real container from tests.
+        registry.add("shiftlead.docker.command", DOCKER::command);
+        registry.add("shiftlead.runs.max-duration", () -> "30s");
+        registry.add("shiftlead.runs.max-silence", () -> "2s");
     }
 
     @Value("${local.server.port}")
@@ -60,12 +76,14 @@ abstract class AppTestBase {
 
     @BeforeEach
     void cleanSlate() {
-        for (String table : List.of("project_repo", "repo", "project", "skill")) {
+        for (String table : List.of("run", "project_repo", "repo", "project", "skill")) {
             jdbc.sql("delete from " + table).update();
         }
         GITHUB.reset();
         GITHUB.respondWithFixture("/repos/octocat/Hello-World", "repo-found.json");
         token = TOKEN;
+        claudeToken = CLAUDE_TOKEN;
+        DOCKER.reset();
     }
 
     int count(String table) {

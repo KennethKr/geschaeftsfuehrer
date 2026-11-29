@@ -4,6 +4,7 @@ import static shiftlead.Pages.existing;
 
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -17,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import jakarta.servlet.http.HttpServletResponse;
 import shiftlead.github.GitHubClient;
 import shiftlead.github.GitHubRepo;
-import shiftlead.github.RepoLookup;
+import shiftlead.github.GitHubResult;
 import shiftlead.github.RepoRef;
 
 @Controller
@@ -30,12 +31,19 @@ class ProjectController {
     private static final String REPO_PROBLEM = "repoProblem";
     private static final String NAME_PROBLEM = "nameProblem";
 
+    private static final String IMAGE_PROBLEM = "imageProblem";
+
+    /** Docker image references, and never anything docker would read as an option. */
+    private static final Pattern IMAGE = Pattern.compile("[a-z0-9][a-z0-9._/-]{0,150}(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?");
+
     private final ProjectStore store;
     private final GitHubClient github;
+    private final ProjectPage page;
 
-    ProjectController(ProjectStore store, GitHubClient github) {
+    ProjectController(ProjectStore store, GitHubClient github, ProjectPage page) {
         this.store = store;
         this.github = github;
+        this.page = page;
     }
 
     @GetMapping("/")
@@ -95,6 +103,22 @@ class ProjectController {
         return repos(project, model, true);
     }
 
+    /** Names the container image a repo's runs use. Blank goes back to the default image. */
+    @PostMapping("/projects/{projectId}/repos/{repoId}/image")
+    String setImage(@PathVariable long projectId, @PathVariable long repoId, @RequestParam String image, Model model,
+            HttpServletResponse response,
+            @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx) {
+        Project project = existing(store.project(projectId));
+        existing(store.repo(repoId));
+        String typed = image.strip();
+        if (!typed.isEmpty() && !IMAGE.matcher(typed).matches()) {
+            return rejected(response, model, IMAGE_PROBLEM,
+                    "That does not look like an image name, such as webshop-agent:latest.", repos(project, model, htmx));
+        }
+        store.image(repoId, typed.isEmpty() ? null : typed);
+        return repos(project, model, htmx);
+    }
+
     @GetMapping("/repos/{repoId}/status")
     String repoStatus(@PathVariable long repoId, Model model) {
         Repo repo = existing(store.repo(repoId));
@@ -108,10 +132,10 @@ class ProjectController {
         if (ref.isEmpty()) {
             return onProblem.apply("Enter a repo as owner/name, or paste its GitHub URL.");
         }
-        RepoLookup lookup = github.getRepo(ref.get());
-        return lookup instanceof RepoLookup.Found found
-                ? onFound.apply(found.repo())
-                : onProblem.apply(RepoStatus.of(lookup).text());
+        return switch (github.getRepo(ref.get())) {
+            case GitHubResult.Ok<GitHubRepo> found -> onFound.apply(found.value());
+            case GitHubResult.Failed<GitHubRepo> failed -> onProblem.apply(failed.failure().message());
+        };
     }
 
     private static String redirectTo(Project project) {
@@ -119,8 +143,7 @@ class ProjectController {
     }
 
     private String repos(Project project, Model model, boolean listOnly) {
-        model.addAttribute("project", project);
-        model.addAttribute("repos", store.reposOf(project.id()));
+        page.fill(project, model);
         return listOnly ? REPO_LIST : PROJECT;
     }
 

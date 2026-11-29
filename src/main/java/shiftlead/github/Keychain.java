@@ -15,6 +15,13 @@ public final class Keychain {
     public static final String STORE_GITHUB_TOKEN =
             "security add-generic-password -U -s " + GITHUB_SERVICE + " -a \"$USER\" -w";
 
+    /** The keychain service name the Claude token is stored under. */
+    public static final String CLAUDE_SERVICE = "shiftlead-claude";
+
+    /** How to create and store the Claude token. */
+    public static final String STORE_CLAUDE_TOKEN = "claude setup-token, then "
+            + "security add-generic-password -U -s " + CLAUDE_SERVICE + " -a \"$USER\" -w";
+
     private Keychain() {}
 
     public static Optional<String> read(String service) {

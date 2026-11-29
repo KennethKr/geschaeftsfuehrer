@@ -20,12 +20,17 @@ class ConfiguredTokenSource implements TokenSource {
 
     @Override
     public Optional<String> token() {
-        String configured = environment.getProperty("shiftlead.github.token", "");
+        return secret(environment, "shiftlead.github", Keychain.GITHUB_SERVICE);
+    }
+
+    /** {@code <prefix>.token} if set, else the keychain service when {@code <prefix>.keychain} is on. */
+    static Optional<String> secret(Environment environment, String prefix, String keychainService) {
+        String configured = environment.getProperty(prefix + ".token", "");
         if (!configured.isBlank()) {
             return Optional.of(configured.strip());
         }
-        if (environment.getRequiredProperty("shiftlead.github.keychain", Boolean.class)) {
-            return Keychain.read(Keychain.GITHUB_SERVICE);
+        if (environment.getRequiredProperty(prefix + ".keychain", Boolean.class)) {
+            return Keychain.read(keychainService);
         }
         return Optional.empty();
     }

@@ -16,7 +16,13 @@ import com.sun.net.httpserver.HttpServer;
 /** A stand-in for api.github.com on a loopback port, serving recorded responses. */
 public final class GitHubStub implements AutoCloseable {
 
-    public record Request(String path, String authorization) {}
+    /** {@code path} includes the query string. */
+    public record Request(String method, String path, String authorization, String body) {
+
+        public static Request get(String path, String authorization) {
+            return new Request("GET", path, authorization, "");
+        }
+    }
 
     private record Response(int status, Map<String, String> headers, String body) {}
 
@@ -31,9 +37,13 @@ public final class GitHubStub implements AutoCloseable {
             throw new UncheckedIOException(e);
         }
         server.createContext("/", exchange -> {
-            String path = exchange.getRequestURI().getPath();
-            requests.add(new Request(path, exchange.getRequestHeaders().getFirst("Authorization")));
-            Response response = responses.getOrDefault(path, new Response(404, Map.of(), "{\"message\":\"Not Found\"}"));
+            String method = exchange.getRequestMethod();
+            String uri = exchange.getRequestURI().toString();
+            requests.add(new Request(method, uri, exchange.getRequestHeaders().getFirst("Authorization"),
+                    new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+            Response response = responses.getOrDefault(method + " " + uri,
+                    responses.getOrDefault(method + " " + exchange.getRequestURI().getPath(),
+                            new Response(404, Map.of(), "{\"message\":\"Not Found\"}")));
             response.headers().forEach(exchange.getResponseHeaders()::add);
             exchange.getResponseHeaders().add("Content-Type", "application/json; charset=utf-8");
             byte[] body = response.body().getBytes(StandardCharsets.UTF_8);
@@ -48,8 +58,13 @@ public final class GitHubStub implements AutoCloseable {
         return "http://127.0.0.1:" + server.getAddress().getPort();
     }
 
+    /** Answers GETs of this path. A path with a query string only matches that exact query. */
     public GitHubStub respond(String path, int status, Map<String, String> headers, String body) {
-        responses.put(path, new Response(status, headers, body));
+        return respond("GET", path, status, headers, body);
+    }
+
+    public GitHubStub respond(String method, String path, int status, Map<String, String> headers, String body) {
+        responses.put(method + " " + path, new Response(status, headers, body));
         return this;
     }
 

@@ -1,0 +1,106 @@
+package shiftlead.run;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+/**
+ * A stand-in for the docker command: a shell script that records how it was called and
+ * plays back a recorded agent. Tests never start a real container.
+ */
+public final class TestDocker {
+
+    private final Path home;
+
+    public TestDocker(Path home) {
+        this.home = home;
+        try {
+            Files.createDirectories(home);
+            Path script = home.resolve("docker");
+            Files.writeString(script, """
+                    #!/bin/bash
+                    D='%s'
+                    printf '%%s\\n' "$*" >> "$D/calls.log"
+                    case "$1" in
+                      image) [ -f "$D/image-missing" ] && exit 1; exit 0 ;;
+                      build) echo "Step 1/1 : FROM fake"; [ -f "$D/build-fails" ] && exit 1; rm -f "$D/image-missing"; exit 0 ;;
+                      network) [ "$2" = inspect ] && [ -f "$D/network-missing" ] && exit 1; rm -f "$D/network-missing"; exit 0 ;;
+                      stop) touch "$D/stop-requested"; exit 0 ;;
+                      run)
+                        case "$*" in *--privileged*) [ -f "$D/firewall-fails" ] && exit 1; exit 0 ;; esac
+                        printf '%%s' "$CLAUDE_CODE_OAUTH_TOKEN" > "$D/token-seen"
+                        while [ $# -gt 0 ]; do
+                          case "$2" in *:/repo) REPO="${2%%:/repo}" ;; *:/shiftlead:ro) INPUT="${2%%:/shiftlead:ro}" ;; *:/home/agent/.claude/skills:ro) SKILLS="${2%%:/home/agent/.claude/skills:ro}" ;; esac
+                          shift
+                        done
+                        export D REPO INPUT SKILLS
+                        [ -f "$D/agent.sh" ] && { bash "$D/agent.sh" || exit $?; }
+                        [ -f "$D/stream.jsonl" ] && cat "$D/stream.jsonl"
+                        exit 0 ;;
+                    esac
+                    exit 0
+                    """.formatted(home));
+            script.toFile().setExecutable(true);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    public String command() {
+        return home.resolve("docker").toString();
+    }
+
+    /** Forgets everything the previous test set up or recorded. */
+    public void reset() {
+        try (var files = Files.list(home)) {
+            files.filter(file -> !file.getFileName().toString().equals("docker")).forEach(file -> file.toFile().delete());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** The container prints this recorded event stream and exits. */
+    public TestDocker stream(String fixture) {
+        return write("stream.jsonl", String.join("\n", AgentEventsTest.lines(fixture)) + "\n");
+    }
+
+    /** Shell the "agent" runs in the container before the stream. It sees $REPO, $INPUT, $SKILLS and $D. */
+    public TestDocker agent(String shell) {
+        return write("agent.sh", shell + "\n");
+    }
+
+    public TestDocker flag(String name) {
+        return write(name, "");
+    }
+
+    public List<String> calls() {
+        return lines("calls.log");
+    }
+
+    public String tokenSeenByContainer() {
+        return String.join("\n", lines("token-seen"));
+    }
+
+    public boolean exists(String name) {
+        return Files.exists(home.resolve(name));
+    }
+
+    private List<String> lines(String name) {
+        try {
+            return Files.exists(home.resolve(name)) ? Files.readAllLines(home.resolve(name)) : List.of();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private TestDocker write(String name, String content) {
+        try {
+            Files.writeString(home.resolve(name), content);
+            return this;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

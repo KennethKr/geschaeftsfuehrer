@@ -1,0 +1,59 @@
+package shiftlead.run;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/** Runs host commands. Secrets go in {@code environment}, never in {@code command}. */
+final class Processes {
+
+    /** How a command ended, with everything it printed. */
+    record Finished(int exitCode, String output) {
+
+        boolean ok() {
+            return exitCode == 0;
+        }
+    }
+
+    private Processes() {}
+
+    static Process start(List<String> command, Map<String, String> environment, Path directory) throws IOException {
+        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
+        builder.environment().putAll(environment);
+        if (directory != null) {
+            builder.directory(directory.toFile());
+        }
+        Process process = builder.start();
+        process.getOutputStream().close();
+        return process;
+    }
+
+    /** Runs to the end, handing each printed line to {@code onLine} as it appears. */
+    static Finished run(List<String> command, Map<String, String> environment, Path directory,
+            Consumer<String> onLine) throws IOException, InterruptedException {
+        Process process = start(command, environment, directory);
+        List<String> lines = new ArrayList<>();
+        try (BufferedReader output = reader(process)) {
+            for (String line = output.readLine(); line != null; line = output.readLine()) {
+                lines.add(line);
+                onLine.accept(line);
+            }
+        }
+        return new Finished(process.waitFor(), String.join("\n", lines));
+    }
+
+    static Finished run(List<String> command, Map<String, String> environment, Path directory)
+            throws IOException, InterruptedException {
+        return run(command, environment, directory, line -> { });
+    }
+
+    static BufferedReader reader(Process process) {
+        return new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
+    }
+}
