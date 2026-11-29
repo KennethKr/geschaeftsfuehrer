@@ -9,4 +9,11 @@
     <link rel="stylesheet" th:href="@{/app.css}">
     <script th:src="@{/webjars/htmx.org/dist/htmx.min.js}" defer></script>
 </head>
+<body>
+<nav th:fragment="nav">
+    <strong>Shiftlead</strong>
+    <a th:href="@{/}">Projects</a>
+    <a th:href="@{/skills}">Skills</a>
+</nav>
+</body>
 </html>

@@ -1,9 +1,10 @@
 package shiftlead;
 
+import static shiftlead.Pages.existing;
+
 import java.util.Optional;
 import java.util.function.Function;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -12,7 +13,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.server.ResponseStatusException;
 
 import jakarta.servlet.http.HttpServletResponse;
 import shiftlead.github.GitHubClient;
@@ -126,12 +126,8 @@ class ProjectController {
 
     private static String rejected(HttpServletResponse response, Model model, String field, String message,
             String view) {
-        response.setStatus(HttpStatus.UNPROCESSABLE_ENTITY.value());
+        Pages.rejected(response);
         model.addAttribute(field, message);
         return view;
-    }
-
-    private static <T> T existing(Optional<T> found) {
-        return found.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 }

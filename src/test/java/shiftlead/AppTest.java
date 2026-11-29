@@ -37,43 +37,8 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import shiftlead.github.GitHubStub;
 
-/** Drives the whole app over real HTTP, with a stub standing in for GitHub. */
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
-@ExtendWith(OutputCaptureExtension.class)
-class AppTest {
-
-    static final String TOKEN = "ghp_test-token-never-logged";
-    static final Path DATA_DIR = newTempDir().resolve("data");
-    static final GitHubStub GITHUB = new GitHubStub();
-    static volatile String token;
-
-    @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
-        // A directory that does not exist yet: the app has to create it.
-        registry.add("shiftlead.data-dir", DATA_DIR::toString);
-        registry.add("shiftlead.github.api-url", GITHUB::url);
-        registry.add("shiftlead.github.token", () -> token);
-        // Never read the developer's real keychain from tests.
-        registry.add("shiftlead.github.keychain", () -> "false");
-    }
-
-    @Value("${local.server.port}")
-    int port;
-
-    @Autowired
-    JdbcClient jdbc;
-
-    final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build();
-
-    @BeforeEach
-    void cleanSlate() {
-        jdbc.sql("delete from project_repo").update();
-        jdbc.sql("delete from repo").update();
-        jdbc.sql("delete from project").update();
-        GITHUB.reset();
-        GITHUB.respondWithFixture("/repos/octocat/Hello-World", "repo-found.json");
-        token = TOKEN;
-    }
+/** Projects, repos and the protections around them, over real HTTP. */
+class AppTest extends AppTestBase {
 
     // --- Skeleton ---
 
@@ -451,39 +416,6 @@ class AppTest {
                 .replace("1296269", Long.toString(githubId)));
     }
 
-    private int count(String table) {
-        return jdbc.sql("select count(*) from " + table).query(Integer.class).single();
-    }
-
-    private HttpResponse<String> get(String path) {
-        return send(request(path));
-    }
-
-    private HttpResponse<String> post(String path, String field, String value) {
-        return send(form(path, field, value));
-    }
-
-    private HttpRequest.Builder form(String path, String field, String value) {
-        return request(path)
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(BodyPublishers.ofString(field + "=" + URLEncoder.encode(value, StandardCharsets.UTF_8)));
-    }
-
-    private HttpRequest.Builder request(String path) {
-        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path));
-    }
-
-    private HttpResponse<String> send(HttpRequest.Builder request) {
-        try {
-            return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
-        }
-    }
-
     /** The JDK client will not let us forge a Host header, so speak HTTP by hand. */
     private String statusLineFor(String hostHeader) throws IOException {
         try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), port)) {
@@ -499,14 +431,6 @@ class AppTest {
             return true;
         } catch (IOException e) {
             return false;
-        }
-    }
-
-    private static Path newTempDir() {
-        try {
-            return Files.createTempDirectory("shiftlead-test");
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
         }
     }
 }

@@ -2,9 +2,9 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head('Shiftlead')}"></head>
 <body>
+<nav th:replace="~{layout :: nav}"></nav>
 <main>
-    <h1>Shiftlead</h1>
-    <h2>Projects</h2>
+    <h1>Projects</h1>
     <p th:if="${projects.isEmpty()}">No projects yet.</p>
     <ul th:unless="${projects.isEmpty()}">
         <li th:each="project : ${projects}">

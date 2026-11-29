@@ -1,0 +1,87 @@
+package shiftlead;
+
+import static shiftlead.Pages.existing;
+
+import java.util.Map;
+import java.util.function.Predicate;
+
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+
+import jakarta.servlet.http.HttpServletResponse;
+
+@Controller
+class SkillController {
+
+    private static final String LIBRARY = "skills";
+    private static final String EDITOR = "skill";
+    private static final String TO_LIBRARY = "redirect:/skills";
+
+    private final SkillStore store;
+
+    SkillController(SkillStore store) {
+        this.store = store;
+    }
+
+    @GetMapping("/skills")
+    String library(Model model) {
+        model.addAttribute("skills", store.skills());
+        return LIBRARY;
+    }
+
+    @GetMapping("/skills/new")
+    String blank(Model model) {
+        return editor(model, null, SkillForm.EMPTY, Map.of());
+    }
+
+    @PostMapping("/skills")
+    String create(@RequestParam String name, @RequestParam String description, @RequestParam String instructions,
+            Model model, HttpServletResponse response) {
+        return save(null, new SkillForm(name, description, instructions), store::create, model, response);
+    }
+
+    @GetMapping("/skills/{skillId}")
+    String edit(@PathVariable long skillId, Model model) {
+        return editor(model, skillId, existing(store.skill(skillId)).form(), Map.of());
+    }
+
+    @PostMapping("/skills/{skillId}")
+    String update(@PathVariable long skillId, @RequestParam String name, @RequestParam String description,
+            @RequestParam String instructions, Model model, HttpServletResponse response) {
+        existing(store.skill(skillId));
+        return save(skillId, new SkillForm(name, description, instructions),
+                form -> store.update(skillId, form), model, response);
+    }
+
+    @PostMapping("/skills/{skillId}/delete")
+    String delete(@PathVariable long skillId) {
+        existing(store.skill(skillId));
+        store.delete(skillId);
+        return TO_LIBRARY;
+    }
+
+    /** Saves a form that has no problems and whose name is free; otherwise shows it again with the reasons. */
+    private String save(Long skillId, SkillForm form, Predicate<SkillForm> saved, Model model,
+            HttpServletResponse response) {
+        Map<String, String> problems = form.problems();
+        if (problems.isEmpty() && saved.test(form)) {
+            return TO_LIBRARY;
+        }
+        if (problems.isEmpty()) {
+            problems = Map.of("name", "There is already a skill called \"" + form.name() + "\".");
+        }
+        Pages.rejected(response);
+        return editor(model, skillId, form, problems);
+    }
+
+    private static String editor(Model model, Long skillId, SkillForm form, Map<String, String> problems) {
+        model.addAttribute("skillId", skillId);
+        model.addAttribute("form", form);
+        model.addAttribute("problems", problems);
+        return EDITOR;
+    }
+}

@@ -7,7 +7,7 @@ A local web UI and daemon for managing, scheduling and running Claude Code skill
 - [`docs/brief.md`](docs/brief.md): what we are building, the design decisions, and the build order.
 - [`CLAUDE.md`](CLAUDE.md): stack and conventions for Claude Code sessions in this repo.
 
-Status: slices 1 and 2 are built (projects, repos, GitHub read access). Next is slice 3 in the brief.
+Status: slices 1 to 3 are built (projects, repos, GitHub read access, skill library). Next is slice 4, the manual run, in the brief.
 
 ## Running
 

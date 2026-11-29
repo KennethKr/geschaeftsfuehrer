@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head((${skillId} == null ? 'New skill' : ${form.name()}) + ' · Shiftlead')}"></head>
+<body>
+<nav th:replace="~{layout :: nav}"></nav>
+<main>
+    <h1 th:text="${skillId} == null ? 'New skill' : 'Edit skill'">Edit skill</h1>
+    <form class="fields" method="post"
+          th:action="${skillId} == null ? @{/skills} : @{/skills/{id}(id=${skillId})}">
+        <label>Name
+            <input name="name" required maxlength="64" autocomplete="off" th:value="${form.name()}">
+        </label>
+        <p class="hint">Lowercase letters, digits and hyphens. Runs invoke the skill by this name.</p>
+        <p class="problem" th:if="${problems['name']}" th:text="${problems['name']}">problem</p>
+
+        <label>Description
+            <input name="description" required maxlength="1024" autocomplete="off" th:value="${form.description()}">
+        </label>
+        <p class="hint">One line saying what the skill does and when to use it.</p>
+        <p class="problem" th:if="${problems['description']}" th:text="${problems['description']}">problem</p>
+
+        <label>Instructions
+            <textarea name="instructions" required th:text="${form.instructions()}"></textarea>
+        </label>
+        <p class="hint">Markdown. This becomes the body of the skill's SKILL.md.</p>
+        <p class="problem" th:if="${problems['instructions']}" th:text="${problems['instructions']}">problem</p>
+
+        <button>Save</button>
+    </form>
+    <form method="post" th:if="${skillId} != null" th:action="@{/skills/{id}/delete(id=${skillId})}"
+          onsubmit="return confirm('Delete this skill? This cannot be undone.')">
+        <button>Delete</button>
+    </form>
+</main>
+</body>
+</html>

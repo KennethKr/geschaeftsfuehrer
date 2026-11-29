@@ -1,0 +1,116 @@
+package shiftlead;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+import shiftlead.github.GitHubStub;
+
+/**
+ * Drives the whole app over real HTTP, with a stub standing in for GitHub.
+ * Subclasses share one running app, so each test starts from a clean slate.
+ */
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@ExtendWith(OutputCaptureExtension.class)
+abstract class AppTestBase {
+
+    static final String TOKEN = "ghp_test-token-never-logged";
+    static final Path DATA_DIR = newTempDir().resolve("data");
+    static final GitHubStub GITHUB = new GitHubStub();
+    static volatile String token;
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        // A directory that does not exist yet: the app has to create it.
+        registry.add("shiftlead.data-dir", DATA_DIR::toString);
+        registry.add("shiftlead.github.api-url", GITHUB::url);
+        registry.add("shiftlead.github.token", () -> token);
+        // Never read the developer's real keychain from tests.
+        registry.add("shiftlead.github.keychain", () -> "false");
+    }
+
+    @Value("${local.server.port}")
+    int port;
+
+    @Autowired
+    JdbcClient jdbc;
+
+    final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build();
+
+    @BeforeEach
+    void cleanSlate() {
+        for (String table : List.of("project_repo", "repo", "project", "skill")) {
+            jdbc.sql("delete from " + table).update();
+        }
+        GITHUB.reset();
+        GITHUB.respondWithFixture("/repos/octocat/Hello-World", "repo-found.json");
+        token = TOKEN;
+    }
+
+    int count(String table) {
+        return jdbc.sql("select count(*) from " + table).query(Integer.class).single();
+    }
+
+    HttpResponse<String> get(String path) {
+        return send(request(path));
+    }
+
+    /** Posts a form; {@code fields} are name, value, name, value, ... */
+    HttpResponse<String> post(String path, String... fields) {
+        return send(form(path, fields));
+    }
+
+    HttpRequest.Builder form(String path, String... fields) {
+        List<String> pairs = new ArrayList<>();
+        for (int i = 0; i < fields.length; i += 2) {
+            pairs.add(fields[i] + "=" + URLEncoder.encode(fields[i + 1], StandardCharsets.UTF_8));
+        }
+        return request(path)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(BodyPublishers.ofString(String.join("&", pairs)));
+    }
+
+    HttpRequest.Builder request(String path) {
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path));
+    }
+
+    HttpResponse<String> send(HttpRequest.Builder request) {
+        try {
+            return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Path newTempDir() {
+        try {
+            return Files.createTempDirectory("shiftlead-test");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

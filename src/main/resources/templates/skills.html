@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Skills · Shiftlead')}"></head>
+<body>
+<nav th:replace="~{layout :: nav}"></nav>
+<main>
+    <h1>Skills</h1>
+    <p th:if="${skills.isEmpty()}">No skills yet.</p>
+    <ul th:unless="${skills.isEmpty()}">
+        <li th:each="skill : ${skills}">
+            <a th:href="@{/skills/{id}(id=${skill.id()})}" th:text="${skill.name()}">skill-name</a>
+            <span class="status" th:text="${skill.description()}">description</span>
+        </li>
+    </ul>
+    <p><a th:href="@{/skills/new}">New skill</a></p>
+</main>
+</body>
+</html>

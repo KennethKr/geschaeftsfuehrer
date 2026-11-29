@@ -2,8 +2,8 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(${project.name()} + ' · Shiftlead')}"></head>
 <body>
+<nav th:replace="~{layout :: nav}"></nav>
 <main>
-    <p><a th:href="@{/}">Shiftlead</a></p>
     <h1 th:text="${project.name()}">project name</h1>
     <form method="post" th:action="@{/projects/{id}/name(id=${project.id()})}">
         <label>Name <input name="name" required maxlength="100" autocomplete="off" th:value="${project.name()}"></label>
