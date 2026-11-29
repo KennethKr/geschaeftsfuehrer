@@ -27,13 +27,15 @@ class ProjectStore {
         return jdbc.sql("select id, name from project where id = ?").param(id).query(Project.class).optional();
     }
 
-    /** Empty when the name is already taken. */
-    Optional<Project> createProject(String name) {
-        int created = jdbc.sql("insert into project (name) values (?) on conflict do nothing").param(name).update();
-        if (created == 0) {
-            return Optional.empty();
-        }
-        return jdbc.sql("select id, name from project where name = ?").param(name).query(Project.class).optional();
+    /** The project with this name, created if there is none yet. */
+    Project projectNamed(String name) {
+        jdbc.sql("insert into project (name) values (?) on conflict do nothing").param(name).update();
+        return jdbc.sql("select id, name from project where name = ?").param(name).query(Project.class).single();
+    }
+
+    /** False when another project already has the name. */
+    boolean renameProject(long id, String name) {
+        return jdbc.sql("update or ignore project set name = ? where id = ?").params(name, id).update() == 1;
     }
 
     List<Repo> reposOf(long projectId) {

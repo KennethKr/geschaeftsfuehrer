@@ -1,6 +1,7 @@
 package shiftlead;
 
 import java.util.Optional;
+import java.util.function.Function;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -15,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import jakarta.servlet.http.HttpServletResponse;
 import shiftlead.github.GitHubClient;
+import shiftlead.github.GitHubRepo;
 import shiftlead.github.RepoLookup;
 import shiftlead.github.RepoRef;
 
@@ -25,6 +27,8 @@ class ProjectController {
     private static final String PROJECT = "project";
     private static final String REPO_LIST = "project :: repos";
     private static final String REPO_STATUS = "project :: status";
+    private static final String REPO_PROBLEM = "repoProblem";
+    private static final String NAME_PROBLEM = "nameProblem";
 
     private final ProjectStore store;
     private final GitHubClient github;
@@ -40,16 +44,31 @@ class ProjectController {
         return HOME;
     }
 
+    /** A project starts from a repo and is named after it; pasting the same repo again opens that project. */
     @PostMapping("/projects")
-    String createProject(@RequestParam String name, Model model, HttpServletResponse response) {
+    String createProject(@RequestParam String repo, Model model, HttpServletResponse response) {
+        return withRepo(repo,
+                found -> {
+                    Project project = store.projectNamed(found.owner() + "/" + found.name());
+                    store.linkRepo(project.id(), found);
+                    return redirectTo(project);
+                },
+                problem -> rejected(response, model, REPO_PROBLEM, problem, home(model)));
+    }
+
+    @PostMapping("/projects/{projectId}/name")
+    String renameProject(@PathVariable long projectId, @RequestParam String name, Model model,
+            HttpServletResponse response) {
+        Project project = existing(store.project(projectId));
         String trimmed = name.strip();
         if (trimmed.isEmpty()) {
-            return rejected(response, model, "A project needs a name.", home(model));
+            return rejected(response, model, NAME_PROBLEM, "A project needs a name.", repos(project, model, false));
         }
-        return store.createProject(trimmed)
-                .map(project -> "redirect:/projects/" + project.id())
-                .orElseGet(() -> rejected(response, model,
-                        "There is already a project called \"" + trimmed + "\".", home(model)));
+        if (!store.renameProject(projectId, trimmed)) {
+            return rejected(response, model, NAME_PROBLEM,
+                    "There is already a project called \"" + trimmed + "\".", repos(project, model, false));
+        }
+        return redirectTo(project);
     }
 
     @GetMapping("/projects/{projectId}")
@@ -61,11 +80,12 @@ class ProjectController {
     String addRepo(@PathVariable long projectId, @RequestParam String repo, Model model, HttpServletResponse response,
             @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx) {
         Project project = existing(store.project(projectId));
-        Optional<String> problem = RepoRef.parse(repo)
-                .map(ref -> link(project, github.getRepo(ref)))
-                .orElseGet(() -> Optional.of("Enter a repo as owner/name, or paste its GitHub URL."));
-        String view = repos(project, model, htmx);
-        return problem.map(message -> rejected(response, model, message, view)).orElse(view);
+        return withRepo(repo,
+                found -> {
+                    store.linkRepo(project.id(), found);
+                    return repos(project, model, htmx);
+                },
+                problem -> rejected(response, model, REPO_PROBLEM, problem, repos(project, model, htmx)));
     }
 
     @DeleteMapping("/projects/{projectId}/repos/{repoId}")
@@ -82,13 +102,20 @@ class ProjectController {
         return REPO_STATUS;
     }
 
-    /** Links the repo if GitHub found it; otherwise says why not. */
-    private Optional<String> link(Project project, RepoLookup lookup) {
-        if (lookup instanceof RepoLookup.Found found) {
-            store.linkRepo(project.id(), found.repo());
-            return Optional.empty();
+    /** Turns what a person typed into a repo GitHub confirms, or into the reason it could not. */
+    private String withRepo(String input, Function<GitHubRepo, String> onFound, Function<String, String> onProblem) {
+        Optional<RepoRef> ref = RepoRef.parse(input);
+        if (ref.isEmpty()) {
+            return onProblem.apply("Enter a repo as owner/name, or paste its GitHub URL.");
         }
-        return Optional.of(RepoStatus.of(lookup).text());
+        RepoLookup lookup = github.getRepo(ref.get());
+        return lookup instanceof RepoLookup.Found found
+                ? onFound.apply(found.repo())
+                : onProblem.apply(RepoStatus.of(lookup).text());
+    }
+
+    private static String redirectTo(Project project) {
+        return "redirect:/projects/" + project.id();
     }
 
     private String repos(Project project, Model model, boolean listOnly) {
@@ -97,9 +124,10 @@ class ProjectController {
         return listOnly ? REPO_LIST : PROJECT;
     }
 
-    private static String rejected(HttpServletResponse response, Model model, String message, String view) {
+    private static String rejected(HttpServletResponse response, Model model, String field, String message,
+            String view) {
         response.setStatus(HttpStatus.UNPROCESSABLE_ENTITY.value());
-        model.addAttribute("error", message);
+        model.addAttribute(field, message);
         return view;
     }
 

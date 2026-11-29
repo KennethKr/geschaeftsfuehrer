@@ -5,6 +5,11 @@
 <main>
     <p><a th:href="@{/}">Shiftlead</a></p>
     <h1 th:text="${project.name()}">project name</h1>
+    <form method="post" th:action="@{/projects/{id}/name(id=${project.id()})}">
+        <label>Name <input name="name" required maxlength="100" autocomplete="off" th:value="${project.name()}"></label>
+        <button>Rename</button>
+        <p class="problem" th:if="${nameProblem}" th:text="${nameProblem}">problem</p>
+    </form>
     <h2>Repos</h2>
     <section id="repos" th:fragment="repos"
              th:with="reposUrl=@{/projects/{id}/repos(id=${project.id()})}">
@@ -24,7 +29,7 @@
               hx-target="#repos" hx-swap="outerHTML">
             <label>Add repo <input name="repo" required placeholder="owner/name or GitHub URL" autocomplete="off"></label>
             <button>Add</button>
-            <p class="problem" th:if="${error}" th:text="${error}">error</p>
+            <p class="problem" th:if="${repoProblem}" th:text="${repoProblem}">problem</p>
         </form>
     </section>
 </main>

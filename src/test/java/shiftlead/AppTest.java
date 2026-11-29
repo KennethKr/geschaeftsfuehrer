@@ -119,40 +119,121 @@ class AppTest {
     }
 
     @Test
-    void creatingAProjectOpensItsPageAndListsItOnTheHomePage() {
-        HttpResponse<String> created = post("/projects", "name", "  Web shop ");
+    void pastingARepoCreatesAProjectNamedAfterItWithTheRepoLinked(CapturedOutput output) {
+        HttpResponse<String> created = post("/projects", "repo", "https://github.com/octocat/Hello-World");
 
         assertThat(created.statusCode()).isEqualTo(200);
         assertThat(created.uri().getPath()).matches("/projects/\\d+");
-        assertThat(created.body()).contains("Web shop").contains("No repos yet");
+        assertThat(GITHUB.requests())
+                .containsExactly(new GitHubStub.Request("/repos/octocat/Hello-World", "Bearer " + TOKEN));
+        assertThat(created.body())
+                .contains("<h1>octocat/Hello-World</h1>")
+                .contains("href=\"https://github.com/octocat/Hello-World\"")
+                .contains(">public<")
+                .doesNotContain("No repos yet");
         assertThat(get("/").body())
                 .contains("href=\"" + created.uri().getPath() + "\"")
-                .contains(">Web shop<")
+                .contains(">octocat/Hello-World<")
                 .doesNotContain("No projects yet");
+        assertThat(output.getAll()).doesNotContain(TOKEN);
     }
 
     @Test
-    void aProjectNameCanOnlyBeUsedOnce() {
-        post("/projects", "name", "Web shop");
+    void pastingTheSameRepoAgainOpensTheSameProject() {
+        String first = createProject();
 
-        HttpResponse<String> again = post("/projects", "name", "Web shop");
+        HttpResponse<String> again = post("/projects", "repo", "octocat/Hello-World");
 
-        assertThat(again.statusCode()).isEqualTo(422);
-        assertThat(again.body()).contains("already a project called");
-        assertThat(jdbc.sql("select count(*) from project").query(Integer.class).single()).isEqualTo(1);
+        assertThat(again.statusCode()).isEqualTo(200);
+        assertThat(again.uri().getPath()).isEqualTo(first);
+        assertThat(count("project")).isEqualTo(1);
+        assertThat(count("project_repo")).isEqualTo(1);
+    }
+
+    @Test
+    void noProjectIsCreatedForARepoGitHubCannotShow() {
+        HttpResponse<String> created = post("/projects", "repo", "octocat/secret");
+
+        assertThat(created.statusCode()).isEqualTo(422);
+        assertThat(created.body()).contains("not found, or the token has no access").contains("No projects yet");
+        assertThat(count("project")).isZero();
+    }
+
+    @Test
+    void noProjectIsCreatedWithoutAToken() {
+        token = "";
+
+        HttpResponse<String> created = post("/projects", "repo", "octocat/Hello-World");
+
+        assertThat(created.statusCode()).isEqualTo(422);
+        assertThat(created.body()).contains("No GitHub token").contains("No projects yet");
+    }
+
+    @Test
+    void somethingThatIsNotARepoCreatesNothingAndDoesNotCallGitHub() {
+        HttpResponse<String> created = post("/projects", "repo", "https://gitlab.com/octocat/Hello-World");
+
+        assertThat(created.statusCode()).isEqualTo(422);
+        assertThat(created.body()).contains("owner/name").contains("No projects yet");
+        assertThat(GITHUB.requests()).isEmpty();
+    }
+
+    @Test
+    void aProjectCanBeRenamed() {
+        String project = createProject();
+
+        HttpResponse<String> renamed = post(project + "/name", "name", "  Web shop ");
+
+        assertThat(renamed.statusCode()).isEqualTo(200);
+        assertThat(renamed.uri().getPath()).isEqualTo(project);
+        assertThat(renamed.body()).contains("<h1>Web shop</h1>").contains("value=\"Web shop\"");
+        assertThat(get("/").body()).contains(">Web shop<").doesNotContain(">octocat/Hello-World<");
+    }
+
+    @Test
+    void afterARenameTheSameRepoCanStartASecondProjectSharingOneRepoRow() {
+        String first = createProject();
+        post(first + "/name", "name", "Web shop");
+
+        String second = createProject();
+
+        assertThat(second).isNotEqualTo(first);
+        assertThat(count("repo")).isEqualTo(1);
+        assertThat(count("project_repo")).isEqualTo(2);
     }
 
     @Test
     void aProjectNeedsAName() {
-        HttpResponse<String> blank = post("/projects", "name", "   ");
+        String project = createProject();
+
+        HttpResponse<String> blank = post(project + "/name", "name", "   ");
 
         assertThat(blank.statusCode()).isEqualTo(422);
-        assertThat(blank.body()).contains("needs a name").contains("No projects yet");
+        assertThat(blank.body()).contains("needs a name").contains("<h1>octocat/Hello-World</h1>");
+    }
+
+    @Test
+    void aProjectNameCanOnlyBeUsedOnce() {
+        String first = createProject();
+        post(first + "/name", "name", "Web shop");
+        String second = createProject();
+
+        HttpResponse<String> taken = post(second + "/name", "name", "Web shop");
+
+        assertThat(taken.statusCode()).isEqualTo(422);
+        assertThat(taken.body()).contains("already a project called").contains("<h1>octocat/Hello-World</h1>");
+    }
+
+    @Test
+    void renamingAProjectToItsOwnNameIsFine() {
+        String project = createProject();
+
+        assertThat(post(project + "/name", "name", "octocat/Hello-World").statusCode()).isEqualTo(200);
     }
 
     @Test
     void projectNamesAreEscapedOnThePage() {
-        post("/projects", "name", "<script>alert(1)</script>");
+        post(createProject() + "/name", "name", "<script>alert(1)</script>");
 
         assertThat(get("/").body()).doesNotContain("<script>alert(1)</script>").contains("&lt;script&gt;");
     }
@@ -161,104 +242,91 @@ class AppTest {
     void anUnknownProjectIsNotFound() {
         assertThat(get("/projects/999").statusCode()).isEqualTo(404);
         assertThat(post("/projects/999/repos", "repo", "octocat/Hello-World").statusCode()).isEqualTo(404);
+        assertThat(post("/projects/999/name", "name", "Ghost").statusCode()).isEqualTo(404);
+        assertThat(send(request("/projects/999/repos/1").DELETE()).statusCode()).isEqualTo(404);
     }
 
     // --- Repos ---
 
     @Test
-    void addingARepoValidatesItWithGitHubAndListsIt(CapturedOutput output) {
-        String project = createProject("Web shop");
+    void aProjectCanHaveMoreRepos() {
+        String project = createProject();
+        stubRepo("Spoon-Knife", 1300192);
 
-        HttpResponse<String> added = post(project + "/repos", "repo", "https://github.com/octocat/Hello-World");
+        HttpResponse<String> added = post(project + "/repos", "repo", "octocat/Spoon-Knife");
 
         assertThat(added.statusCode()).isEqualTo(200);
-        assertThat(GITHUB.requests())
-                .containsExactly(new GitHubStub.Request("/repos/octocat/Hello-World", "Bearer " + TOKEN));
         assertThat(get(project).body())
                 .contains("href=\"https://github.com/octocat/Hello-World\"")
-                .contains("octocat/Hello-World")
-                .contains(">public<")
-                .doesNotContain("No repos yet");
-        assertThat(output.getAll()).doesNotContain(TOKEN);
+                .contains("href=\"https://github.com/octocat/Spoon-Knife\"");
     }
 
     @Test
     void addingTheSameRepoTwiceListsItOnce() {
-        String project = createProject("Web shop");
+        String project = createProject();
 
-        post(project + "/repos", "repo", "octocat/Hello-World");
         post(project + "/repos", "repo", "octocat/Hello-World");
 
         assertThat(get(project).body().split("href=\"https://github.com/octocat/Hello-World\"", -1)).hasSize(2);
     }
 
     @Test
-    void projectsShareOneRowPerGitHubRepo() {
-        post(createProject("Web shop") + "/repos", "repo", "octocat/Hello-World");
-        post(createProject("Back office") + "/repos", "repo", "octocat/Hello-World");
-
-        assertThat(jdbc.sql("select count(*) from repo").query(Integer.class).single()).isEqualTo(1);
-        assertThat(jdbc.sql("select count(*) from project_repo").query(Integer.class).single()).isEqualTo(2);
-    }
-
-    @Test
     void aRenamedRepoKeepsItsRowAndShowsTheNewName() {
-        String project = createProject("Web shop");
-        post(project + "/repos", "repo", "octocat/Hello-World");
-        GITHUB.respond("/repos/octocat/Hello-Moon", 200, java.util.Map.of(),
-                GitHubStub.fixture("repo-found.json").replace("Hello-World", "Hello-Moon"));
+        String project = createProject();
+        stubRepo("Hello-Moon", 1296269);
 
         post(project + "/repos", "repo", "octocat/Hello-Moon");
 
         assertThat(jdbc.sql("select name from repo").query(String.class).list()).containsExactly("Hello-Moon");
-        assertThat(get(project).body()).contains("octocat/Hello-Moon").doesNotContain("octocat/Hello-World");
+        assertThat(get(project).body())
+                .contains("href=\"https://github.com/octocat/Hello-Moon\"")
+                .doesNotContain("href=\"https://github.com/octocat/Hello-World\"");
     }
 
     @Test
     void aPrivateRepoIsMarkedPrivate() {
-        String project = createProject("Web shop");
         GITHUB.respond("/repos/octocat/Hello-World", 200, java.util.Map.of(),
                 GitHubStub.fixture("repo-found.json").replace("\"private\": false", "\"private\": true"));
 
-        post(project + "/repos", "repo", "octocat/Hello-World");
-
-        assertThat(get(project).body()).contains(">private<").doesNotContain(">public<");
+        assertThat(get(createProject()).body()).contains(">private<").doesNotContain(">public<");
     }
 
     @Test
     void aRepoGitHubCannotShowIsNotAdded() {
-        String project = createProject("Web shop");
+        String project = createProject();
 
         HttpResponse<String> added = post(project + "/repos", "repo", "octocat/secret");
 
         assertThat(added.statusCode()).isEqualTo(422);
-        assertThat(added.body()).contains("not found, or the token has no access").contains("No repos yet");
+        assertThat(added.body()).contains("not found, or the token has no access");
+        assertThat(count("project_repo")).isEqualTo(1);
     }
 
     @Test
     void somethingThatIsNotARepoIsRejectedWithoutCallingGitHub() {
-        String project = createProject("Web shop");
+        String project = createProject();
+        GITHUB.reset();
 
         HttpResponse<String> added = post(project + "/repos", "repo", "https://gitlab.com/octocat/Hello-World");
 
         assertThat(added.statusCode()).isEqualTo(422);
-        assertThat(added.body()).contains("owner/name").contains("No repos yet");
+        assertThat(added.body()).contains("owner/name");
         assertThat(GITHUB.requests()).isEmpty();
     }
 
     @Test
     void addingARepoOverHtmxReturnsOnlyTheRepoList() {
-        String project = createProject("Web shop");
+        String project = createProject();
+        stubRepo("Spoon-Knife", 1300192);
 
-        HttpResponse<String> added = send(form(project + "/repos", "repo", "octocat/Hello-World").header("HX-Request", "true"));
+        HttpResponse<String> added = send(form(project + "/repos", "repo", "octocat/Spoon-Knife").header("HX-Request", "true"));
 
-        assertThat(added.body()).contains("octocat/Hello-World").doesNotContain("<html").doesNotContain("<h1");
+        assertThat(added.body()).contains("octocat/Spoon-Knife").doesNotContain("<html").doesNotContain("<h1");
     }
 
     @Test
     void removingARepoUnlinksItButKeepsTheRepo() {
-        String project = createProject("Web shop");
-        post(project + "/repos", "repo", "octocat/Hello-World");
+        String project = createProject();
         long repoId = jdbc.sql("select id from repo").query(Long.class).single();
 
         HttpResponse<String> removed = send(request(project + "/repos/" + repoId).DELETE());
@@ -266,15 +334,14 @@ class AppTest {
         assertThat(removed.statusCode()).isEqualTo(200);
         assertThat(removed.body()).contains("No repos yet").doesNotContain("<html");
         assertThat(get(project).body()).contains("No repos yet");
-        assertThat(jdbc.sql("select count(*) from repo").query(Integer.class).single()).isEqualTo(1);
+        assertThat(count("repo")).isEqualTo(1);
     }
 
     // --- Live repo status ---
 
     @Test
     void repoRowsLoadTheirLiveStatusSeparately() {
-        String project = createProject("Web shop");
-        post(project + "/repos", "repo", "octocat/Hello-World");
+        String project = createProject();
         long repoId = jdbc.sql("select id from repo").query(Long.class).single();
         GITHUB.reset();
 
@@ -350,8 +417,8 @@ class AppTest {
 
     @Test
     void formPostsFromAnotherOriginAreRefused() {
-        HttpResponse<String> foreign = send(form("/projects", "name", "Planted").header("Origin", "https://evil.example"));
-        HttpResponse<String> sandboxed = send(form("/projects", "name", "Planted").header("Origin", "null"));
+        HttpResponse<String> foreign = send(form("/projects", "repo", "octocat/Hello-World").header("Origin", "https://evil.example"));
+        HttpResponse<String> sandboxed = send(form("/projects", "repo", "octocat/Hello-World").header("Origin", "null"));
 
         assertThat(foreign.statusCode()).isEqualTo(403);
         assertThat(sandboxed.statusCode()).isEqualTo(403);
@@ -360,21 +427,32 @@ class AppTest {
 
     @Test
     void formPostsFromTheAppsOwnOriginAreAccepted() {
-        HttpResponse<String> own = send(form("/projects", "name", "Mine").header("Origin", "http://127.0.0.1:" + port));
+        HttpResponse<String> own = send(form("/projects", "repo", "octocat/Hello-World").header("Origin", "http://127.0.0.1:" + port));
 
         assertThat(own.statusCode()).isEqualTo(200);
-        assertThat(get("/").body()).contains(">Mine<");
+        assertThat(get("/").body()).contains(">octocat/Hello-World<");
     }
 
     // --- Helpers ---
 
-    private String createProject(String name) {
-        return post("/projects", "name", name).uri().getPath();
+    /** Creates the project for octocat/Hello-World and returns its path. */
+    private String createProject() {
+        return post("/projects", "repo", "octocat/Hello-World").uri().getPath();
     }
 
     private long addHelloWorld() {
-        post(createProject("Web shop") + "/repos", "repo", "octocat/Hello-World");
+        createProject();
         return jdbc.sql("select id from repo").query(Long.class).single();
+    }
+
+    private void stubRepo(String name, long githubId) {
+        GITHUB.respond("/repos/octocat/" + name, 200, java.util.Map.of(), GitHubStub.fixture("repo-found.json")
+                .replace("Hello-World", name)
+                .replace("1296269", Long.toString(githubId)));
+    }
+
+    private int count(String table) {
+        return jdbc.sql("select count(*) from " + table).query(Integer.class).single();
     }
 
     private HttpResponse<String> get(String path) {

@@ -86,7 +86,7 @@ It is inspired by [formann](https://github.com/jervell/formann). Formann is cons
 Each slice leaves the app runnable.
 
 1. **Skeleton**: Spring Boot app with SQLite and Flyway, serving one page on `127.0.0.1`.
-2. **Projects and GitHub read access**: create projects, add and remove their repos, authenticate with a personal token behind the GitHub interface, and show each repo's live status. No issue list: GitHub is where issues are worked on, so Shiftlead only links to them from events and runs.
+2. **Projects and GitHub read access**: create a project by pasting a repo (it is named after the repo and can be renamed), add and remove further repos, authenticate with a personal token behind the GitHub interface, and show each repo's live status. No issue list: GitHub is where issues are worked on, so Shiftlead only links to them from events and runs.
 3. **Poller and events**: poll with `since` and ETags, store deduplicated events, show an event feed. No agents yet.
 4. **Manual run**: a "run now" button that starts one skill on one issue in a container, streams the log to the page, records the outcome.
 5. **Triggers**: connect events and schedules to skill bindings, with debounce, one run per issue, and the self-comment filter.

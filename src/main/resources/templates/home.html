@@ -12,9 +12,9 @@
         </li>
     </ul>
     <form method="post" th:action="@{/projects}">
-        <label>New project <input name="name" required maxlength="100" autocomplete="off"></label>
+        <label>New project <input name="repo" required placeholder="owner/name or GitHub URL" autocomplete="off"></label>
         <button>Create</button>
-        <p class="problem" th:if="${error}" th:text="${error}">error</p>
+        <p class="problem" th:if="${repoProblem}" th:text="${repoProblem}">problem</p>
     </form>
 </main>
 </body>
