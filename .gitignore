@@ -1,0 +1,26 @@
+# Build
+target/
+*.class
+
+# Local state: database, clones, run logs
+/data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Secrets: never commit keys or tokens
+*.pem
+.env
+.env.*
+application-local.yml
+application-local.properties
+
+# IDE and OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Metrics from crapper, dryer and mutator
+.metrics/
