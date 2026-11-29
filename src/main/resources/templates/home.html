@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Shiftlead</title>
+</head>
+<body>
+<main>
+    <h1>Shiftlead</h1>
+    <h2>Projects</h2>
+    <p th:if="${projects.isEmpty()}">No projects yet.</p>
+    <ul th:unless="${projects.isEmpty()}">
+        <li th:each="project : ${projects}" th:text="${project}">project name</li>
+    </ul>
+</main>
+</body>
+</html>
