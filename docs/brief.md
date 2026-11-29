@@ -87,10 +87,11 @@ Each slice leaves the app runnable.
 
 1. **Skeleton**: Spring Boot app with SQLite and Flyway, serving one page on `127.0.0.1`.
 2. **Projects and GitHub read access**: create a project by pasting a repo (it is named after the repo and can be renamed), add and remove further repos, authenticate with a personal token behind the GitHub interface, and show each repo's live status. No issue list: GitHub is where issues are worked on, so Shiftlead only links to them from events and runs.
-3. **Poller and events**: poll with `since` and ETags, store deduplicated events, show an event feed. No agents yet.
-4. **Manual run**: a "run now" button that starts one skill on one issue in a container, streams the log to the page, records the outcome.
-5. **Triggers**: connect events and schedules to skill bindings, with debounce, one run per issue, and the self-comment filter.
-6. **Triage skill and baseline prompt**: the first real skill, working on the TODO column of a board.
+3. **Skill library**: create, edit and delete skills (a name and a prompt), and enable them per project. No triggers yet.
+4. **Manual run**: a "run now" button that starts one skill on one issue in a container, streams the log to the page, records the outcome. Done before the poller because it carries the most risk (Docker, the Claude CLI, its event stream) and is the first point where the app does useful work.
+5. **Poller and events**: poll with `since` and ETags, store deduplicated events, show an event feed.
+6. **Triggers**: connect events and schedules to skill bindings, with debounce, one run per issue, and the self-comment filter.
+7. **Triage skill and baseline prompt**: the first real skill, working on the TODO column of a board.
 
 Later: GitHub App with an install flow, multiple installations, board polling for more than one project, webhooks as a second event source.
 
