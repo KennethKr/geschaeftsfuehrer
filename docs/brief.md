@@ -18,6 +18,8 @@ It is inspired by [formann](https://github.com/jervell/formann). Formann is cons
 | UI | Thymeleaf with htmx, server-sent events for live status and logs. Decided 29 November 2026 over React with Tailwind: one jar, no second build. |
 | GitHub signals | Polling, not webhooks. Works without a public endpoint and catches up after downtime. |
 | GitHub identity | A GitHub App (bot identity, per-repo permissions, short-lived tokens). Start with a personal token behind the same interface. |
+| GitHub token | Read from `SHIFTLEAD_GITHUB_TOKEN`, else the macOS keychain (service `shiftlead-github`), on every call. The app starts without one. The `installation` table waits for the GitHub App. |
+| Browser exposure | Loopback binding does not stop other web pages in the browser. One filter refuses foreign `Host` headers (DNS rebinding) and foreign `Origin`s on state-changing requests (cross-site posts). |
 | Scope | Multiple repos from the start. Top-level concept is a "project" that points at one or more repos and optionally a Projects board. |
 | Agent execution | One Docker container per run, Claude CLI in headless mode, as formann does. |
 | Baseline prompt | Every skill inherits a shared preamble: read the issue and its full comment history, then decide the next step. A skill adds only its own job. |
@@ -37,7 +39,8 @@ It is inspired by [formann](https://github.com/jervell/formann). Formann is cons
 |---|---|
 | Installation | GitHub account, installation ID |
 | Project | name, board reference, settings |
-| Repo | project, installation, name, enabled, poll cursor, ETag, container image |
+| Repo | GitHub ID (its identity), owner and name (display only; they change on rename), installation, enabled, poll cursor, ETag, container image |
+| Project repo | project, repo. A repo is one row however many projects point at it, so it is polled once. |
 | Skill | name, prompt, default triggers |
 | Skill binding | skill, project, triggers, overrides |
 | Event | repo, type, issue, GitHub source ID (for dedupe), payload |
@@ -75,7 +78,7 @@ It is inspired by [formann](https://github.com/jervell/formann). Formann is cons
 |---|---|
 | All projects | List with status, what is running now, recent failures |
 | One project | Its repos, board, enabled skills with triggers, recent runs |
-| One run | Trigger event, issue, live status, log, outcome |
+| One run | Trigger event, issue (as a link to GitHub), live status, log, outcome |
 | Skill library | All skills; create and edit; enable per project |
 
 ## Build order
@@ -83,7 +86,7 @@ It is inspired by [formann](https://github.com/jervell/formann). Formann is cons
 Each slice leaves the app runnable.
 
 1. **Skeleton**: Spring Boot app with SQLite and Flyway, serving one page on `127.0.0.1`.
-2. **Projects and GitHub read access**: add a project pointing at one repo, authenticate with a personal token behind the GitHub interface, list its issues in the UI.
+2. **Projects and GitHub read access**: create projects, add and remove their repos, authenticate with a personal token behind the GitHub interface, and show each repo's live status. No issue list: GitHub is where issues are worked on, so Shiftlead only links to them from events and runs.
 3. **Poller and events**: poll with `since` and ETags, store deduplicated events, show an event feed. No agents yet.
 4. **Manual run**: a "run now" button that starts one skill on one issue in a container, streams the log to the page, records the outcome.
 5. **Triggers**: connect events and schedules to skill bindings, with debounce, one run per issue, and the self-comment filter.

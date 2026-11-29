@@ -7,7 +7,7 @@ A local web UI and daemon for managing, scheduling and running Claude Code skill
 - [`docs/brief.md`](docs/brief.md): what we are building, the design decisions, and the build order.
 - [`CLAUDE.md`](CLAUDE.md): stack and conventions for Claude Code sessions in this repo.
 
-Status: slice 1 (skeleton) is built. Next is slice 2 in the brief.
+Status: slices 1 and 2 are built (projects, repos, GitHub read access). Next is slice 3 in the brief.
 
 ## Running
 
@@ -16,3 +16,13 @@ mvn spring-boot:run
 ```
 
 Then open <http://127.0.0.1:8080>. State lives in `data/shiftlead.db`. Test with `mvn test`.
+
+## GitHub token
+
+Shiftlead reads a personal access token from the macOS keychain. Store it once; the command prompts for the token, so it never lands in your shell history:
+
+```bash
+security add-generic-password -U -s shiftlead-github -a "$USER" -w
+```
+
+A fine-grained token with read access to metadata and issues on the repos you add is enough for now. `SHIFTLEAD_GITHUB_TOKEN` in the environment overrides the keychain.
