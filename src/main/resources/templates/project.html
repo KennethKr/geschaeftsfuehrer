@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${project.name()} + ' · Shiftlead')}"></head>
+<body>
+<main>
+    <p><a th:href="@{/}">Shiftlead</a></p>
+    <h1 th:text="${project.name()}">project name</h1>
+    <h2>Repos</h2>
+    <section id="repos" th:fragment="repos"
+             th:with="reposUrl=@{/projects/{id}/repos(id=${project.id()})}">
+        <p th:if="${repos.isEmpty()}">No repos yet.</p>
+        <ul th:unless="${repos.isEmpty()}">
+            <li th:each="repo : ${repos}">
+                <a th:href="${repo.url()}" th:text="${repo.fullName()}">owner/name</a>
+                <span class="tag" th:text="${repo.isPrivate()} ? 'private' : 'public'">public</span>
+                <!-- The page never waits for GitHub: each row fetches its own live status. -->
+                <span class="status" th:attr="hx-get=@{/repos/{id}/status(id=${repo.id()})}"
+                      hx-trigger="load" hx-swap="outerHTML">checking…</span>
+                <button type="button" th:attr="hx-delete=${reposUrl} + '/' + ${repo.id()}"
+                        hx-target="#repos" hx-swap="outerHTML">Remove</button>
+            </li>
+        </ul>
+        <form method="post" th:action="${reposUrl}" th:attr="hx-post=${reposUrl}"
+              hx-target="#repos" hx-swap="outerHTML">
+            <label>Add repo <input name="repo" required placeholder="owner/name or GitHub URL" autocomplete="off"></label>
+            <button>Add</button>
+            <p class="problem" th:if="${error}" th:text="${error}">error</p>
+        </form>
+    </section>
+</main>
+<span th:remove="all">
+    <span th:fragment="status" class="status" th:classappend="${status.ok()} ? 'ok' : 'problem'"
+          th:text="${status.text()}">status</span>
+</span>
+</body>
+</html>

@@ -1,0 +1,79 @@
+package shiftlead;
+
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import shiftlead.github.GitHubRepo;
+
+@Repository
+class ProjectStore {
+
+    private static final String REPO_COLUMNS = "repo.id, repo.github_id, repo.owner, repo.name, repo.private";
+
+    private final JdbcClient jdbc;
+
+    ProjectStore(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    List<Project> projects() {
+        return jdbc.sql("select id, name from project order by name collate nocase").query(Project.class).list();
+    }
+
+    Optional<Project> project(long id) {
+        return jdbc.sql("select id, name from project where id = ?").param(id).query(Project.class).optional();
+    }
+
+    /** Empty when the name is already taken. */
+    Optional<Project> createProject(String name) {
+        int created = jdbc.sql("insert into project (name) values (?) on conflict do nothing").param(name).update();
+        if (created == 0) {
+            return Optional.empty();
+        }
+        return jdbc.sql("select id, name from project where name = ?").param(name).query(Project.class).optional();
+    }
+
+    List<Repo> reposOf(long projectId) {
+        return jdbc.sql("select " + REPO_COLUMNS + " from repo"
+                        + " join project_repo on project_repo.repo_id = repo.id"
+                        + " where project_repo.project_id = ?"
+                        + " order by repo.owner collate nocase, repo.name collate nocase")
+                .param(projectId)
+                .query(ProjectStore::repo)
+                .list();
+    }
+
+    Optional<Repo> repo(long id) {
+        return jdbc.sql("select " + REPO_COLUMNS + " from repo where id = ?").param(id).query(ProjectStore::repo).optional();
+    }
+
+    /**
+     * Records the repo as GitHub describes it now and links it to the project.
+     * Safe to repeat: both steps converge on the same state.
+     */
+    void linkRepo(long projectId, GitHubRepo repo) {
+        jdbc.sql("insert into repo (github_id, owner, name, private) values (?, ?, ?, ?)"
+                        + " on conflict (github_id) do update"
+                        + " set owner = excluded.owner, name = excluded.name, private = excluded.private")
+                .params(repo.id(), repo.owner(), repo.name(), repo.isPrivate() ? 1 : 0)
+                .update();
+        jdbc.sql("insert into project_repo (project_id, repo_id)"
+                        + " select ?, id from repo where github_id = ?"
+                        + " on conflict do nothing")
+                .params(projectId, repo.id())
+                .update();
+    }
+
+    /** Removes only the link; the repo row stays, because other projects and its history may need it. */
+    void unlinkRepo(long projectId, long repoId) {
+        jdbc.sql("delete from project_repo where project_id = ? and repo_id = ?").params(projectId, repoId).update();
+    }
+
+    private static Repo repo(java.sql.ResultSet row, int rowNumber) throws java.sql.SQLException {
+        return new Repo(row.getLong("id"), row.getLong("github_id"), row.getString("owner"),
+                row.getString("name"), row.getBoolean("private"));
+    }
+}
