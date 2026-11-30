@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Create a GitHub App · Shiftlead')}"></head>
+<body>
+<nav th:replace="~{layout :: nav}"></nav>
+<main>
+    <h1>Create a GitHub App</h1>
+    <p>GitHub will show a page with the app for <strong th:text="${owner}">organisation</strong> filled in.
+        You can change its name there. Press "Create GitHub App", then install it on the repos Shiftlead should work on.</p>
+    <form id="create" method="post" th:action="${action}">
+        <input type="hidden" name="manifest" th:value="${manifest}">
+        <button>Continue to GitHub</button>
+    </form>
+</main>
+</body>
+</html>

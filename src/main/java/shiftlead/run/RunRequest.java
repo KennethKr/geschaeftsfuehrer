@@ -1,7 +1,9 @@
 package shiftlead.run;
 
+import shiftlead.github.GitHubClient;
 import shiftlead.github.Issue;
 import shiftlead.github.RepoRef;
+import shiftlead.github.TokenSource;
 
 /**
  * Everything needed to start a run. The start form builds one today; agents will build
@@ -10,7 +12,19 @@ import shiftlead.github.RepoRef;
  * @param model the model to run on, or null to leave it to the Claude CLI
  */
 public record RunRequest(long projectId, long repoId, RepoRef repo, String image, String model, Target target,
-        String skillName, String skillDescription, String skillInstructions, String trigger, Starter starter) {
+        String skillName, String skillDescription, String skillInstructions, String trigger, Starter starter,
+        Access access) {
+
+    /**
+     * How the run reaches GitHub: as a person, with their token, or as an organisation's app.
+     *
+     * @param git         the token for cloning and pushing
+     * @param actingAs    who that is, in words, for the record
+     * @param authorName  the name the agent's commits carry
+     * @param authorEmail the address the agent's commits carry
+     */
+    public record Access(GitHubClient github, TokenSource git, String actingAs, String authorName,
+            String authorEmail) {}
 
     /**
      * Who started the run: an agent, with what it adds to its skill, or nobody in particular.
@@ -37,10 +51,10 @@ public record RunRequest(long projectId, long repoId, RepoRef repo, String image
         return switch (target) {
             case Target.OnIssue onIssue -> new NewRun(projectId, repoId, onIssue.issue().number(),
                     onIssue.issue().title(), onIssue.issue().htmlUrl(), null, skillName, skillDescription,
-                    skillInstructions, model, trigger, starter.agentId(), starter.agentName());
+                    skillInstructions, model, trigger, starter.agentId(), starter.agentName(), access.actingAs());
             case Target.OnBranch onBranch -> new NewRun(projectId, repoId, null, null, null, onBranch.branch(),
                     skillName, skillDescription, skillInstructions, model, trigger, starter.agentId(),
-                    starter.agentName());
+                    starter.agentName(), access.actingAs());
         };
     }
 }

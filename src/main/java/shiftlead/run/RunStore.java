@@ -27,11 +27,11 @@ public class RunStore {
     public Run startOrJoin(NewRun run) {
         Long inserted = jdbc.sql("insert or ignore into run (project_id, repo_id, issue_number, issue_title,"
                         + " issue_url, target_branch, skill_name, skill_description, skill_instructions, model,"
-                        + " trigger, agent_id, agent_name, status)"
-                        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running') returning id")
+                        + " trigger, agent_id, agent_name, acted_as, status)"
+                        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running') returning id")
                 .params(run.projectId(), run.repoId(), run.issueNumber(), run.issueTitle(), run.issueUrl(),
                         run.targetBranch(), run.skillName(), run.skillDescription(), run.skillInstructions(),
-                        run.model(), run.trigger(), run.agentId(), run.agentName())
+                        run.model(), run.trigger(), run.agentId(), run.agentName(), run.actedAs())
                 .query(Long.class).optional().orElse(null);
         if (inserted != null) {
             return run(inserted).orElseThrow();
@@ -114,7 +114,7 @@ public class RunStore {
                 RunStatus.ofStored(row.getString("status")), row.getString("detail"), row.getString("result"),
                 row.getString("comment_url"), row.getString("pull_request_url"), row.getString("branch"),
                 row.getString("started_at"), row.getString("finished_at"), (Long) longOrNull(row, "agent_id"),
-                row.getString("agent_name"));
+                row.getString("agent_name"), row.getString("acted_as"));
     }
 
     private static Long longOrNull(ResultSet row, String column) throws SQLException {

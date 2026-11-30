@@ -1,13 +1,12 @@
 package shiftlead.run;
 
-import java.security.SecureRandom;
-import java.util.HexFormat;
 import java.util.List;
 
 import shiftlead.github.FiledIssue;
 import shiftlead.github.Issue;
 import shiftlead.github.IssueComment;
 import shiftlead.github.RepoRef;
+import shiftlead.github.Unguessable;
 
 /** What every run is told, whatever the skill: where it is, how its work leaves, and what it is about. */
 public final class RunPrompt {
@@ -86,9 +85,7 @@ public final class RunPrompt {
     }
 
     public static String boundary() {
-        byte[] random = new byte[8];
-        new SecureRandom().nextBytes(random);
-        return HexFormat.of().formatHex(random);
+        return Unguessable.hex(8);
     }
 
     /**

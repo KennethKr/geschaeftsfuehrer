@@ -43,7 +43,7 @@ class BoardStore {
 
     /** Projects worth looking at: they have a board, and a switched-on agent on one of its columns. */
     List<Project> watched() {
-        return jdbc.sql("select id, name, board_url from project where board_url is not null and exists"
+        return jdbc.sql("select id, name, board_url, identity from project where board_url is not null and exists"
                         + " (select 1 from agent where agent.project_id = project.id and agent.kind = 'state'"
                         + " and agent.enabled = 1) order by id")
                 .query(Project.class).list();

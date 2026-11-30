@@ -20,22 +20,27 @@ class ProjectStore {
     }
 
     List<Project> projects() {
-        return jdbc.sql("select id, name, board_url from project order by name collate nocase").query(Project.class).list();
+        return jdbc.sql("select id, name, board_url, identity from project order by name collate nocase").query(Project.class).list();
     }
 
     Optional<Project> project(long id) {
-        return jdbc.sql("select id, name, board_url from project where id = ?").param(id).query(Project.class).optional();
+        return jdbc.sql("select id, name, board_url, identity from project where id = ?").param(id).query(Project.class).optional();
     }
 
     /** The project with this name, created if there is none yet. */
     Project projectNamed(String name) {
         jdbc.sql("insert into project (name) values (?) on conflict do nothing").param(name).update();
-        return jdbc.sql("select id, name, board_url from project where name = ?").param(name).query(Project.class).single();
+        return jdbc.sql("select id, name, board_url, identity from project where name = ?").param(name).query(Project.class).single();
     }
 
     /** False when another project already has the name. */
     boolean renameProject(long id, String name) {
         return jdbc.sql("update or ignore project set name = ? where id = ?").params(name, id).update() == 1;
+    }
+
+    /** Sets who the project acts as on GitHub. */
+    void identity(long projectId, String identity) {
+        jdbc.sql("update project set identity = ? where id = ?").params(identity, projectId).update();
     }
 
     /** Sets the project's board; null disconnects it. */

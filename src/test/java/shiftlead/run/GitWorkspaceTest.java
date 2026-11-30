@@ -20,6 +20,7 @@ class GitWorkspaceTest {
 
     static final RepoRef HELLO = new RepoRef("octocat", "Hello-World");
     static final String BRANCH = "shiftlead/issue-42-run-7";
+    static final shiftlead.github.TokenSource TOKEN = () -> Optional.of("test-token");
 
     @TempDir
     Path temp;
@@ -33,12 +34,12 @@ class GitWorkspaceTest {
         String url = TestGit.remote(temp.resolve("github"), "octocat", "Hello-World", "main");
         remote = temp.resolve("github/octocat/Hello-World.git");
         runDir = Files.createDirectories(temp.resolve("run"));
-        git = new GitWorkspace(url, () -> Optional.of("test-token"));
+        git = new GitWorkspace(url);
     }
 
     @Test
     void checksOutTheBaseBranchOnANewBranchForTheRun() throws Exception {
-        Checkout checkout = git.checkOut(HELLO, "main", BRANCH, runDir);
+        Checkout checkout = git.checkOut(TOKEN, HELLO, "main", BRANCH, runDir);
 
         assertThat(checkout.repo()).isEqualTo(runDir.resolve("repo"));
         assertThat(Files.readString(checkout.repo().resolve("README.md"))).isEqualTo("# Hello-World\n");
@@ -50,13 +51,13 @@ class GitWorkspaceTest {
 
     @Test
     void aLaterRunContinuesOnTheBranchAnEarlierRunPushed() throws Exception {
-        Checkout first = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
+        Checkout first = git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
         Files.writeString(first.repo().resolve("fix.txt"), "fixed\n");
         TestGit.commit(first.repo(), "Fix the greeting");
         git.collect(first);
-        git.push(HELLO, first);
+        git.push(TOKEN, HELLO, first);
 
-        Checkout second = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("second")));
+        Checkout second = git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("second")));
 
         assertThat(second.continued()).isTrue();
         assertThat(second.baseBranch()).isEqualTo("main");
@@ -69,17 +70,17 @@ class GitWorkspaceTest {
 
     @Test
     void aLaterRunsCommitsAreAddedToTheSameBranchAndOnlyTheNewOnesAreCounted() throws Exception {
-        Checkout first = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
+        Checkout first = git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
         Files.writeString(first.repo().resolve("fix.txt"), "fixed\n");
         TestGit.commit(first.repo(), "Fix the greeting");
         git.collect(first);
-        git.push(HELLO, first);
-        Checkout second = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("second")));
+        git.push(TOKEN, HELLO, first);
+        Checkout second = git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("second")));
         Files.writeString(second.repo().resolve("fix.txt"), "fixed properly\n");
         TestGit.commit(second.repo(), "Address the review");
 
         assertThat(git.collect(second)).isEqualTo(1);
-        git.push(HELLO, second);
+        git.push(TOKEN, HELLO, second);
 
         assertThat(TestGit.git(remote, "log", "--format=%s", BRANCH))
                 .isEqualTo("Address the review\nFix the greeting\nInitial commit");
@@ -87,20 +88,20 @@ class GitWorkspaceTest {
 
     @Test
     void aReviewThatCommitsNothingLeavesTheBranchAlone() throws Exception {
-        Checkout first = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
+        Checkout first = git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
         Files.writeString(first.repo().resolve("fix.txt"), "fixed\n");
         TestGit.commit(first.repo(), "Fix the greeting");
         git.collect(first);
-        git.push(HELLO, first);
+        git.push(TOKEN, HELLO, first);
 
-        Checkout review = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("review")));
+        Checkout review = git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("review")));
 
         assertThat(git.collect(review)).isZero();
     }
 
     @Test
     void aRunWithoutCommitsCollectsNothing() throws Exception {
-        Checkout checkout = git.checkOut(HELLO, "main", BRANCH, runDir);
+        Checkout checkout = git.checkOut(TOKEN, HELLO, "main", BRANCH, runDir);
         Files.writeString(checkout.repo().resolve("scratch.txt"), "left uncommitted");
 
         assertThat(git.collect(checkout)).isZero();
@@ -108,14 +109,14 @@ class GitWorkspaceTest {
 
     @Test
     void theAgentsCommitsArePushedAsANewBranch() throws Exception {
-        Checkout checkout = git.checkOut(HELLO, "main", BRANCH, runDir);
+        Checkout checkout = git.checkOut(TOKEN, HELLO, "main", BRANCH, runDir);
         Files.writeString(checkout.repo().resolve("fix.txt"), "fixed\n");
         TestGit.commit(checkout.repo(), "Fix the greeting");
         Files.writeString(checkout.repo().resolve("test.txt"), "tested\n");
         TestGit.commit(checkout.repo(), "Add a test");
 
         assertThat(git.collect(checkout)).isEqualTo(2);
-        git.push(HELLO, checkout);
+        git.push(TOKEN, HELLO, checkout);
 
         assertThat(TestGit.git(remote, "log", "--format=%s", BRANCH)).isEqualTo("Add a test\nFix the greeting\nInitial commit");
         assertThat(TestGit.git(remote, "rev-parse", "main")).isEqualTo(checkout.base());
@@ -123,20 +124,20 @@ class GitWorkspaceTest {
 
     @Test
     void commitsAreCollectedEvenIfTheAgentSwitchedBranch() throws Exception {
-        Checkout checkout = git.checkOut(HELLO, "main", BRANCH, runDir);
+        Checkout checkout = git.checkOut(TOKEN, HELLO, "main", BRANCH, runDir);
         TestGit.git(checkout.repo(), "checkout", "--quiet", "-b", "my-own-idea");
         Files.writeString(checkout.repo().resolve("fix.txt"), "fixed\n");
         TestGit.commit(checkout.repo(), "Fix the greeting");
 
         assertThat(git.collect(checkout)).isEqualTo(1);
-        git.push(HELLO, checkout);
+        git.push(TOKEN, HELLO, checkout);
 
         assertThat(TestGit.git(remote, "log", "--format=%s", "-1", BRANCH)).isEqualTo("Fix the greeting");
     }
 
     @Test
     void theHostNeverRunsTheAgentsHooksOrConfig() throws Exception {
-        Checkout checkout = git.checkOut(HELLO, "main", BRANCH, runDir);
+        Checkout checkout = git.checkOut(TOKEN, HELLO, "main", BRANCH, runDir);
         Path marker = temp.resolve("hook-ran");
         Files.writeString(checkout.repo().resolve("fix.txt"), "fixed\n");
         TestGit.commit(checkout.repo(), "Fix the greeting");
@@ -149,7 +150,7 @@ class GitWorkspaceTest {
         TestGit.git(checkout.repo(), "config", "remote.origin.pushurl", temp.resolve("elsewhere.git").toString());
 
         git.collect(checkout);
-        git.push(HELLO, checkout);
+        git.push(TOKEN, HELLO, checkout);
 
         assertThat(marker).doesNotExist();
         assertThat(temp.resolve("elsewhere.git")).doesNotExist();
@@ -158,23 +159,23 @@ class GitWorkspaceTest {
 
     @Test
     void workSomeoneElsePushedMeanwhileIsNeverOverwritten() throws Exception {
-        Checkout first = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
-        Checkout second = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("second")));
+        Checkout first = git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
+        Checkout second = git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("second")));
         Files.writeString(first.repo().resolve("a.txt"), "a\n");
         TestGit.commit(first.repo(), "First run");
         git.collect(first);
-        git.push(HELLO, first);
+        git.push(TOKEN, HELLO, first);
         Files.writeString(second.repo().resolve("b.txt"), "b\n");
         TestGit.commit(second.repo(), "Second run");
         git.collect(second);
 
-        assertThatThrownBy(() -> git.push(HELLO, second)).isInstanceOf(GitFailed.class).hasMessageContaining("git push failed");
+        assertThatThrownBy(() -> git.push(TOKEN, HELLO, second)).isInstanceOf(GitFailed.class).hasMessageContaining("git push failed");
         assertThat(TestGit.git(remote, "log", "--format=%s", "-1", BRANCH)).isEqualTo("First run");
     }
 
     @Test
     void aRepoThatCannotBeClonedFailsWithGitsOwnWords() {
-        assertThatThrownBy(() -> git.checkOut(new RepoRef("octocat", "missing"), "main", BRANCH, runDir))
+        assertThatThrownBy(() -> git.checkOut(TOKEN, new RepoRef("octocat", "missing"), "main", BRANCH, runDir))
                 .isInstanceOf(GitFailed.class)
                 .hasMessageStartingWith("git ls-remote failed:")
                 .hasMessageContaining("missing");

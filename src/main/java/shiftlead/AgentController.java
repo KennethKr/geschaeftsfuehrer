@@ -23,7 +23,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 import jakarta.servlet.http.HttpServletResponse;
 import shiftlead.github.BoardRef;
-import shiftlead.github.GitHubClient;
 import shiftlead.github.GitHubResult;
 import shiftlead.run.Run;
 import shiftlead.run.RunStore;
@@ -47,20 +46,20 @@ class AgentController {
     private final RunStore runs;
     private final AgentStarter starter;
     private final AgentClock agentClock;
-    private final GitHubClient github;
+    private final GitHubIdentity identity;
     private final BoardStore board;
     private final BoardWatcher watcher;
     private final Clock clock;
 
     AgentController(ProjectStore projects, SkillStore skills, AgentStore agents, RunStore runs, AgentStarter starter,
-            AgentClock agentClock, GitHubClient github, BoardStore board, BoardWatcher watcher, Clock clock) {
+            AgentClock agentClock, GitHubIdentity identity, BoardStore board, BoardWatcher watcher, Clock clock) {
         this.projects = projects;
         this.skills = skills;
         this.agents = agents;
         this.runs = runs;
         this.starter = starter;
         this.agentClock = agentClock;
-        this.github = github;
+        this.identity = identity;
         this.board = board;
         this.watcher = watcher;
         this.clock = clock;
@@ -220,7 +219,7 @@ class AgentController {
 
     private Optional<Columns> columns(Project project) {
         return Optional.ofNullable(project.boardUrl()).flatMap(BoardRef::parse).map(board ->
-                switch (github.boardColumns(board)) {
+                switch (identity.clientFor(project).boardColumns(board)) {
                     case GitHubResult.Ok<List<String>> ok -> new Columns(ok.value(), null);
                     case GitHubResult.Failed<List<String>> failed ->
                             new Columns(List.of(), "Could not read the board. " + failed.failure().message());

@@ -41,7 +41,7 @@ class RestGitHubClientTest {
         github.respondWithFixture(REPO, "repo-found.json");
 
         assertThat(client.getRepo(HELLO)).isEqualTo(new Ok<>(new GitHubRepo(1296269, "octocat", "Hello-World", false,
-                7597, "https://github.com/octocat/Hello-World", "master")));
+                7597, "https://github.com/octocat/Hello-World", "master", false)));
         assertThat(github.requests()).containsExactly(GitHubStub.Request.get(REPO, AUTH));
     }
 
@@ -60,6 +60,35 @@ class RestGitHubClientTest {
         github.respond(REPO, 200, Map.of(), without("repo-found.json", field));
 
         assertThat(client.getRepo(HELLO)).isEqualTo(failed(Failure.UNREACHABLE));
+    }
+
+    @Test
+    void tellsAnOrganisationsRepoFromAPersons() {
+        github.respond(REPO, 200, Map.of(), GitHubStub.fixture("repo-found.json").replace("\"type\": \"User\"", "\"type\": \"Organization\""));
+
+        assertThat(((Ok<GitHubRepo>) client.getRepo(HELLO)).value().organisation()).isTrue();
+    }
+
+    @Test
+    void theSameClientCanActWithOtherCredentialsChosenByWhoOwnsTheThing() {
+        github.respondWithFixture(REPO, "repo-found.json");
+        github.respond("POST", "/graphql", 200, Map.of(), "{\"data\": {\"organization\": {\"projectV2\": {\"field\": null}}}}");
+        GitHubClient asApp = ((RestGitHubClient) client).as(owner -> Optional.of("token-for-" + owner));
+
+        asApp.getRepo(HELLO);
+        asApp.boardColumns(BOARD);
+        client.getRepo(HELLO);
+
+        assertThat(github.requests()).extracting(GitHubStub.Request::authorization)
+                .containsExactly("Bearer token-for-octocat", "Bearer token-for-acme", AUTH);
+    }
+
+    @Test
+    void credentialsThatHaveNoTokenForAnOwnerMeanGitHubIsNotCalled() {
+        GitHubClient asApp = ((RestGitHubClient) client).as(owner -> Optional.empty());
+
+        assertThat(asApp.getRepo(HELLO)).isEqualTo(failed(Failure.NO_TOKEN));
+        assertThat(github.requests()).isEmpty();
     }
 
     // --- Failures, the same for every call ---
@@ -510,7 +539,7 @@ class RestGitHubClientTest {
         github.respond("POST", "/graphql", 200, Map.of(),
                 "{\"data\": {\"updateProjectV2ItemFieldValue\": {\"projectV2Item\": {\"id\": \"PVTI_item1\"}}}}");
 
-        assertThat(client.moveItem(board, "PVTI_item1", board.column("In review").orElseThrow()))
+        assertThat(client.moveItem(BOARD, board, "PVTI_item1", board.column("In review").orElseThrow()))
                 .isEqualTo(new Ok<>("PVTI_item1"));
         assertThat(github.requests().get(0).body())
                 .contains("updateProjectV2ItemFieldValue")
@@ -525,7 +554,7 @@ class RestGitHubClientTest {
         github.respond("POST", "/graphql", 200, Map.of(),
                 "{\"data\": {\"updateProjectV2ItemFieldValue\": null}, \"errors\": [{\"type\": \"FORBIDDEN\"}]}");
 
-        assertThat(client.moveItem(board, "PVTI_item1", board.column("Done").orElseThrow()))
+        assertThat(client.moveItem(BOARD, board, "PVTI_item1", board.column("Done").orElseThrow()))
                 .isEqualTo(failed(Failure.UNAUTHORISED));
     }
 

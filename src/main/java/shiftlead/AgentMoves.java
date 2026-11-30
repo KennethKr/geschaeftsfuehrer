@@ -33,16 +33,16 @@ class AgentMoves implements RunListener {
     private final AgentStore agents;
     private final ProjectStore projects;
     private final BoardStore board;
-    private final GitHubClient github;
+    private final GitHubIdentity identity;
     private final Clock clock;
     private final int maxHops;
 
-    AgentMoves(AgentStore agents, ProjectStore projects, BoardStore board, GitHubClient github, Clock clock,
+    AgentMoves(AgentStore agents, ProjectStore projects, BoardStore board, GitHubIdentity identity, Clock clock,
             @Value("${shiftlead.agents.max-hops}") int maxHops) {
         this.agents = agents;
         this.projects = projects;
         this.board = board;
-        this.github = github;
+        this.identity = identity;
         this.clock = clock;
         this.maxHops = maxHops;
     }
@@ -103,10 +103,12 @@ class AgentMoves implements RunListener {
 
     /** Empty when the card was moved; otherwise why it was not. */
     private Optional<String> moveOnGitHub(Run run, BoardStore.Item item, String column) {
-        Optional<BoardRef> ref = projects.project(run.projectId()).map(Project::boardUrl).flatMap(BoardRef::parse);
+        Optional<Project> project = projects.project(run.projectId());
+        Optional<BoardRef> ref = project.map(Project::boardUrl).flatMap(BoardRef::parse);
         if (ref.isEmpty()) {
             return Optional.of("the project has no board.");
         }
+        GitHubClient github = identity.clientFor(project.get());
         if (!(github.board(ref.get()) instanceof GitHubResult.Ok<Board> read)) {
             return Optional.of("the board could not be read.");
         }
@@ -114,7 +116,7 @@ class AgentMoves implements RunListener {
         if (target.isEmpty()) {
             return Optional.of("the board has no column called " + column + ".");
         }
-        return switch (github.moveItem(read.value(), item.itemId(), target.get())) {
+        return switch (github.moveItem(ref.get(), read.value(), item.itemId(), target.get())) {
             case GitHubResult.Ok<String> moved -> Optional.empty();
             case GitHubResult.Failed<String> failed -> Optional.of(failed.failure().message()
                     + " To move cards the token needs Projects: Read and write under Organization permissions.");
@@ -122,6 +124,7 @@ class AgentMoves implements RunListener {
     }
 
     private void comment(Run run, String text) {
-        projects.repo(run.repoId()).ifPresent(repo -> github.createComment(repo.ref(), run.issueNumber(), text));
+        projects.project(run.projectId()).ifPresent(project -> projects.repo(run.repoId()).ifPresent(repo ->
+                identity.clientFor(project).createComment(repo.ref(), run.issueNumber(), text)));
     }
 }

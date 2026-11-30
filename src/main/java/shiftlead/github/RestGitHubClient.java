@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
@@ -38,8 +39,19 @@ public class RestGitHubClient implements GitHubClient {
     private static final int MAX_PAGES = 20;
 
     private final RestClient http;
-    private final TokenSource tokens;
+    private final Credentials credentials;
 
+    private RestGitHubClient(RestClient http, Credentials credentials) {
+        this.http = http;
+        this.credentials = credentials;
+    }
+
+    /** The same client acting with other credentials: an app's, where a project has chosen one. */
+    public GitHubClient as(Credentials other) {
+        return new RestGitHubClient(http, other);
+    }
+
+    @Autowired
     public RestGitHubClient(@Value("${shiftlead.github.api-url}") String apiUrl, TokenSource tokens) {
         HttpClient client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
@@ -53,31 +65,31 @@ public class RestGitHubClient implements GitHubClient {
                 .defaultHeader(HttpHeaders.ACCEPT, "application/vnd.github+json")
                 .defaultHeader("X-GitHub-Api-Version", "2022-11-28")
                 .build();
-        this.tokens = tokens;
+        this.credentials = owner -> tokens.token();
     }
 
     @Override
     public GitHubResult<GitHubRepo> getRepo(RepoRef ref) {
-        return call(HttpMethod.GET, repoPath(ref), null, 200, new ParameterizedTypeReference<RepoJson>() {},
+        return call(ref.owner(), HttpMethod.GET, repoPath(ref), null, 200, new ParameterizedTypeReference<RepoJson>() {},
                 RepoJson::toRepo);
     }
 
     @Override
     public GitHubResult<Issue> getIssue(RepoRef ref, int number) {
-        return call(HttpMethod.GET, repoPath(ref) + "/issues/" + number, null, 200,
+        return call(ref.owner(), HttpMethod.GET, repoPath(ref) + "/issues/" + number, null, 200,
                 new ParameterizedTypeReference<IssueJson>() {}, IssueJson::toIssue);
     }
 
     @Override
     public GitHubResult<List<IssueComment>> listComments(RepoRef ref, int number) {
-        return pages(page -> call(HttpMethod.GET,
+        return pages(page -> call(ref.owner(), HttpMethod.GET,
                 repoPath(ref) + "/issues/" + number + "/comments?per_page=" + PAGE_SIZE + "&page=" + page, null,
                 200, new ParameterizedTypeReference<List<CommentJson>>() {}, CommentJson::toComments));
     }
 
     @Override
     public GitHubResult<String> createComment(RepoRef ref, int number, String body) {
-        return call(HttpMethod.POST, repoPath(ref) + "/issues/" + number + "/comments", Map.of("body", body), 201,
+        return call(ref.owner(), HttpMethod.POST, repoPath(ref) + "/issues/" + number + "/comments", Map.of("body", body), 201,
                 new ParameterizedTypeReference<CreatedJson>() {}, CreatedJson::url);
     }
 
@@ -85,13 +97,13 @@ public class RestGitHubClient implements GitHubClient {
     public GitHubResult<String> createPullRequest(RepoRef ref, PullRequestDraft draft) {
         Map<String, String> body = Map.of(
                 "title", draft.title(), "head", draft.head(), "base", draft.base(), "body", draft.body());
-        return call(HttpMethod.POST, repoPath(ref) + "/pulls", body, 201,
+        return call(ref.owner(), HttpMethod.POST, repoPath(ref) + "/pulls", body, 201,
                 new ParameterizedTypeReference<CreatedJson>() {}, CreatedJson::url);
     }
 
     @Override
     public GitHubResult<Optional<String>> findOpenPullRequest(RepoRef ref, String branch) {
-        return call(HttpMethod.GET,
+        return call(ref.owner(), HttpMethod.GET,
                 repoPath(ref) + "/pulls?head=" + ref.owner() + ":" + branch + "&state=open&per_page=1", null, 200,
                 new ParameterizedTypeReference<List<CreatedJson>>() {}, CreatedJson::firstUrl);
     }
@@ -99,13 +111,13 @@ public class RestGitHubClient implements GitHubClient {
     @Override
     public GitHubResult<String> createIssue(RepoRef ref, IssueDraft draft) {
         Map<String, Object> body = Map.of("title", draft.title(), "body", draft.body(), "labels", draft.labels());
-        return call(HttpMethod.POST, repoPath(ref) + "/issues", body, 201,
+        return call(ref.owner(), HttpMethod.POST, repoPath(ref) + "/issues", body, 201,
                 new ParameterizedTypeReference<CreatedJson>() {}, CreatedJson::url);
     }
 
     @Override
     public GitHubResult<List<FiledIssue>> listFiled(RepoRef ref, String label) {
-        return call(HttpMethod.GET, repoPath(ref) + "/issues?labels=" + label + "&state=all&per_page=" + PAGE_SIZE,
+        return call(ref.owner(), HttpMethod.GET, repoPath(ref) + "/issues?labels=" + label + "&state=all&per_page=" + PAGE_SIZE,
                 null, 200, new ParameterizedTypeReference<List<FiledJson>>() {}, FiledJson::toFiled);
     }
 
@@ -123,7 +135,7 @@ public class RestGitHubClient implements GitHubClient {
     /** Boards are only reachable through GitHub's GraphQL API. */
     @Override
     public GitHubResult<List<String>> boardColumns(BoardRef board) {
-        return graphql(boardQuery(board, false), boardVariables(board, null), Failure.NOT_FOUND,
+        return graphql(board.owner(), boardQuery(board, false), boardVariables(board, null), Failure.NOT_FOUND,
                 new ParameterizedTypeReference<GraphQlJson<BoardData>>() {},
                 data -> data.board().map(json -> json.columns().stream().map(Board.Column::name).toList()));
     }
@@ -133,7 +145,7 @@ public class RestGitHubClient implements GitHubClient {
         List<Board.Item> items = new ArrayList<>();
         String after = null;
         for (int page = 1; ; page++) {
-            GitHubResult<BoardJson> result = graphql(boardQuery(board, true), boardVariables(board, after),
+            GitHubResult<BoardJson> result = graphql(board.owner(), boardQuery(board, true), boardVariables(board, after),
                     Failure.NOT_FOUND, new ParameterizedTypeReference<GraphQlJson<BoardData>>() {}, BoardData::board);
             if (!(result instanceof GitHubResult.Ok<BoardJson> ok)) {
                 return failed(((GitHubResult.Failed<BoardJson>) result).failure());
@@ -153,16 +165,16 @@ public class RestGitHubClient implements GitHubClient {
     }
 
     @Override
-    public GitHubResult<String> moveItem(Board board, String itemId, Board.Column column) {
+    public GitHubResult<String> moveItem(BoardRef ref, Board board, String itemId, Board.Column column) {
         Map<String, Object> variables = Map.of("board", board.id(), "item", itemId,
                 "field", board.statusFieldId(), "option", column.id());
-        return graphql(MOVE, variables, Failure.UNAUTHORISED,
+        return graphql(ref.owner(), MOVE, variables, Failure.UNAUTHORISED,
                 new ParameterizedTypeReference<GraphQlJson<MoveData>>() {}, MoveData::itemId);
     }
 
     @Override
     public GitHubResult<List<RepoComment>> commentsSince(RepoRef ref, String since) {
-        return pages(page -> call(HttpMethod.GET, repoPath(ref) + "/issues/comments?since=" + since
+        return pages(page -> call(ref.owner(), HttpMethod.GET, repoPath(ref) + "/issues/comments?since=" + since
                         + "&sort=created&direction=asc&per_page=" + PAGE_SIZE + "&page=" + page, null,
                 200, new ParameterizedTypeReference<List<RepoCommentJson>>() {}, RepoCommentJson::toComments));
     }
@@ -200,12 +212,13 @@ public class RestGitHubClient implements GitHubClient {
      * One GraphQL call. GraphQL answers 200 even when it refuses, so a missing answer is read from
      * the body: {@code whenRefused} says what that means for this call.
      */
-    private <D, T> GitHubResult<T> graphql(String query, Map<String, Object> variables, Failure whenRefused,
+    private <D, T> GitHubResult<T> graphql(String owner, String query, Map<String, Object> variables,
+            Failure whenRefused,
             ParameterizedTypeReference<GraphQlJson<D>> json, Function<D, Optional<T>> pick) {
         Map<String, Object> body = new java.util.HashMap<>();
         body.put("query", query);
         body.put("variables", variables);
-        GitHubResult<GraphQlJson<D>> answer = call(HttpMethod.POST, "/graphql", body, 200, json, Optional::of);
+        GitHubResult<GraphQlJson<D>> answer = call(owner, HttpMethod.POST, "/graphql", body, 200, json, Optional::of);
         if (!(answer instanceof GitHubResult.Ok<GraphQlJson<D>> ok)) {
             return failed(((GitHubResult.Failed<GraphQlJson<D>>) answer).failure());
         }
@@ -222,10 +235,13 @@ public class RestGitHubClient implements GitHubClient {
         return "/repos/" + ref.owner() + "/" + ref.name();
     }
 
-    /** One authenticated call. {@code convert} answers empty when the body is not shaped like GitHub's. */
-    private <J, T> GitHubResult<T> call(HttpMethod method, String path, Object body, int expected,
+    /**
+     * One authenticated call, with the token for {@code owner}'s things. {@code convert} answers
+     * empty when the body is not shaped like GitHub's.
+     */
+    private <J, T> GitHubResult<T> call(String owner, HttpMethod method, String path, Object body, int expected,
             ParameterizedTypeReference<J> json, Function<J, Optional<T>> convert) {
-        Optional<String> token = tokens.token();
+        Optional<String> token = credentials.token(owner);
         if (token.isEmpty()) {
             return failed(Failure.NO_TOKEN);
         }
@@ -268,7 +284,7 @@ public class RestGitHubClient implements GitHubClient {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record UserJson(String login) {}
+    private record UserJson(String login, String type) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record RepoJson(Long id, String name, UserJson owner, @JsonProperty("private") Boolean isPrivate,
@@ -279,7 +295,8 @@ public class RestGitHubClient implements GitHubClient {
             if (!present(id, name, owner, isPrivate, openIssues, htmlUrl, defaultBranch) || owner.login() == null) {
                 return Optional.empty();
             }
-            return Optional.of(new GitHubRepo(id, owner.login(), name, isPrivate, openIssues, htmlUrl, defaultBranch));
+            return Optional.of(new GitHubRepo(id, owner.login(), name, isPrivate, openIssues, htmlUrl, defaultBranch,
+                    "Organization".equals(owner.type())));
         }
     }
 

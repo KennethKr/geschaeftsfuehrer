@@ -14,13 +14,13 @@ class AgentStarter {
 
     private final ProjectStore projects;
     private final SkillStore skills;
-    private final RunTargets targets;
+    private final GitHubIdentity identity;
     private final RunService runs;
 
-    AgentStarter(ProjectStore projects, SkillStore skills, RunTargets targets, RunService runs) {
+    AgentStarter(ProjectStore projects, SkillStore skills, GitHubIdentity identity, RunService runs) {
         this.projects = projects;
         this.skills = skills;
-        this.targets = targets;
+        this.identity = identity;
         this.runs = runs;
     }
 
@@ -30,8 +30,9 @@ class AgentStarter {
      * @throws RunTargets.Rejected when the repo's default branch is needed and cannot be read
      */
     Run startJob(Agent agent, String trigger) {
-        return start(agent, targets.onRepo(agent.repoId(), agent.branch() == null ? "" : agent.branch(),
-                projects.repo(agent.repoId()).stream().toList()), trigger);
+        Project project = projects.project(agent.projectId()).orElseThrow();
+        return start(project, agent, RunTargets.onRepo(identity.clientFor(project), agent.repoId(),
+                agent.branch() == null ? "" : agent.branch(), projects.repo(agent.repoId()).stream().toList()), trigger);
     }
 
     /**
@@ -40,15 +41,18 @@ class AgentStarter {
      * @throws RunTargets.Rejected when what was typed is not an issue the project can run on
      */
     Run startOnIssue(Agent agent, String issue, String trigger) {
-        return start(agent, targets.onIssue(issue, projects.reposOf(agent.projectId())), trigger);
+        Project project = projects.project(agent.projectId()).orElseThrow();
+        return start(project, agent, RunTargets.onIssue(identity.clientFor(project), issue,
+                projects.reposOf(agent.projectId())), trigger);
     }
 
-    private Run start(Agent agent, RunTargets.Where where, String trigger) {
+    private Run start(Project project, Agent agent, RunTargets.Where where, String trigger) {
         Skill skill = skills.skill(agent.skillId()).orElseThrow();
         Target target = where.target();
         return runs.start(new RunRequest(agent.projectId(), where.repo().id(), where.repo().ref(),
                 where.repo().imageOrDefault(), agent.model() == null ? skill.model() : agent.model(), target,
                 skill.name(), skill.description(), skill.instructions(), trigger,
-                new Starter(agent.id(), agent.name(), agent.instructions())));
+                new Starter(agent.id(), agent.name(), agent.instructions()),
+                identity.accessFor(project, where.repo().owner())));
     }
 }

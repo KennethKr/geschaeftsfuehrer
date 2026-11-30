@@ -38,12 +38,12 @@ class ProjectController {
     private static final Pattern IMAGE = Pattern.compile("[a-z0-9][a-z0-9._/-]{0,150}(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?");
 
     private final ProjectStore store;
-    private final GitHubClient github;
+    private final GitHubIdentity identity;
     private final ProjectPage page;
 
-    ProjectController(ProjectStore store, GitHubClient github, ProjectPage page) {
+    ProjectController(ProjectStore store, GitHubIdentity identity, ProjectPage page) {
         this.store = store;
-        this.github = github;
+        this.identity = identity;
         this.page = page;
     }
 
@@ -56,7 +56,7 @@ class ProjectController {
     /** A project starts from a repo and is named after it; pasting the same repo again opens that project. */
     @PostMapping("/projects")
     String createProject(@RequestParam String repo, Model model, HttpServletResponse response) {
-        return withRepo(repo,
+        return withRepo(identity.anyClient(), repo,
                 found -> {
                     Project project = store.projectNamed(found.owner() + "/" + found.name());
                     store.linkRepo(project.id(), found);
@@ -89,7 +89,7 @@ class ProjectController {
     String addRepo(@PathVariable long projectId, @RequestParam String repo, Model model, HttpServletResponse response,
             @RequestHeader(name = "HX-Request", defaultValue = "false") boolean htmx) {
         Project project = existing(store.project(projectId));
-        return withRepo(repo,
+        return withRepo(identity.clientFor(project), repo,
                 found -> {
                     store.linkRepo(project.id(), found);
                     return repos(project, model, htmx);
@@ -120,7 +120,7 @@ class ProjectController {
         Optional<BoardRef> ref = BoardRef.parse(board);
         String problem = ref.isEmpty()
                 ? "Paste the board's address, such as https://github.com/orgs/acme/projects/1."
-                : switch (github.boardColumns(ref.get())) {
+                : switch (identity.clientFor(project).boardColumns(ref.get())) {
                     case GitHubResult.Ok<java.util.List<String>> readable -> null;
                     case GitHubResult.Failed<java.util.List<String>> failed -> "Could not read the board. "
                             + failed.failure().message()
@@ -153,12 +153,13 @@ class ProjectController {
     @GetMapping("/repos/{repoId}/status")
     String repoStatus(@PathVariable long repoId, Model model) {
         Repo repo = existing(store.repo(repoId));
-        model.addAttribute("status", RepoStatus.of(github.getRepo(repo.ref())));
+        model.addAttribute("status", RepoStatus.of(identity.anyClient().getRepo(repo.ref())));
         return REPO_STATUS;
     }
 
     /** Turns what a person typed into a repo GitHub confirms, or into the reason it could not. */
-    private String withRepo(String input, Function<GitHubRepo, String> onFound, Function<String, String> onProblem) {
+    private static String withRepo(GitHubClient github, String input, Function<GitHubRepo, String> onFound,
+            Function<String, String> onProblem) {
         Optional<RepoRef> ref = RepoRef.parse(input);
         if (ref.isEmpty()) {
             return onProblem.apply("Enter a repo as owner/name, or paste its GitHub URL.");

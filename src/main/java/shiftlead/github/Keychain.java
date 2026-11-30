@@ -28,6 +28,34 @@ public final class Keychain {
         return output("security", "find-generic-password", "-s", service, "-w");
     }
 
+    /**
+     * Stores a secret under a service name, replacing what was there. The secret is fed to the
+     * keychain tool on its input, so it never appears on a command line. It must not contain
+     * spaces or quotes; encode it first if it might.
+     */
+    public static boolean store(String service, String secret) {
+        return feed("add-generic-password -U -s " + service + " -a shiftlead -w " + secret + "\n", "security", "-i");
+    }
+
+    /** Runs a command with {@code input} on its standard input, and says whether it succeeded. */
+    static boolean feed(String input, String... command) {
+        try {
+            Process process = new ProcessBuilder(command)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            try (var stdin = process.getOutputStream()) {
+                stdin.write(input.getBytes(StandardCharsets.UTF_8));
+            }
+            return process.waitFor(10, TimeUnit.SECONDS) && process.exitValue() == 0;
+        } catch (IOException e) {
+            return false; // no such command, e.g. `security` off macOS
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
     /** What the command printed, if it succeeded and printed anything. */
     static Optional<String> output(String... command) {
         try {

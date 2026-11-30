@@ -16,6 +16,8 @@
         <dd th:text="${run.skillName()}">skill</dd>
         <dt>Model</dt>
         <dd th:text="${run.model()} ?: 'the CLI\'s default'">model</dd>
+        <dt th:if="${run.actedAs()}">Acted as</dt>
+        <dd th:if="${run.actedAs()}" th:text="${run.actedAs()}">you</dd>
         <dt>Started by</dt>
         <dd th:text="${run.startedBy()}">manual</dd>
         <dt>Status</dt>

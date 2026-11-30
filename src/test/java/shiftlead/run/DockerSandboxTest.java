@@ -39,7 +39,7 @@ class DockerSandboxTest {
                 Files.createDirectories(temp.resolve("run/repo")),
                 Files.createDirectories(temp.resolve("run/input")),
                 Files.createDirectories(temp.resolve("run/skills")),
-                Files.createDirectories(temp.resolve("run/issues")), null);
+                Files.createDirectories(temp.resolve("run/issues")), null, "Shiftlead", "shiftlead@users.noreply.github.com");
     }
 
     DockerSandbox sandbox(Limits limits) {
@@ -94,11 +94,24 @@ class DockerSandboxTest {
 
     @Test
     void aChosenModelReachesTheAgentThroughTheEnvironmentAndNoChoiceLeavesItToTheCli() {
-        Job onHaiku = new Job(7, job.image(), job.repo(), job.input(), job.skills(), job.issues(), "haiku");
+        Job onHaiku = new Job(7, job.image(), job.repo(), job.input(), job.skills(), job.issues(), "haiku", "Shiftlead", "s@example.com");
 
         assertThat(DockerSandbox.runCommand("docker", onHaiku)).containsSubsequence("--env", "ANTHROPIC_MODEL=haiku");
         assertThat(DockerSandbox.runCommand("docker", onHaiku).getLast()).doesNotContain("haiku");
         assertThat(DockerSandbox.runCommand("docker", job)).noneMatch(part -> part.contains("ANTHROPIC_MODEL"));
+    }
+
+    @Test
+    void theAgentsCommitsCarryTheNameOfWhoeverTheRunActsAs() {
+        Job asBot = new Job(7, job.image(), job.repo(), job.input(), job.skills(), job.issues(), null,
+                "shiftlead-acme[bot]", "55555+shiftlead-acme[bot]@users.noreply.github.com");
+
+        assertThat(DockerSandbox.runCommand("docker", asBot))
+                .containsSubsequence("--env", "GIT_AUTHOR_NAME=shiftlead-acme[bot]")
+                .containsSubsequence("--env", "GIT_AUTHOR_EMAIL=55555+shiftlead-acme[bot]@users.noreply.github.com")
+                .containsSubsequence("--env", "GIT_COMMITTER_NAME=shiftlead-acme[bot]")
+                .containsSubsequence("--env", "GIT_COMMITTER_EMAIL=55555+shiftlead-acme[bot]@users.noreply.github.com");
+        assertThat(DockerSandbox.runCommand("docker", job)).containsSubsequence("--env", "GIT_AUTHOR_NAME=Shiftlead");
     }
 
     @Test
@@ -115,7 +128,7 @@ class DockerSandboxTest {
 
     @Test
     void theStandInRefusesRelativeFoldersLikeRealDockerDoes() throws Exception {
-        Job relative = new Job(7, DockerSandbox.DEFAULT_IMAGE, Path.of("data/runs/7/repo"), job.input(), job.skills(), job.issues(), null);
+        Job relative = new Job(7, DockerSandbox.DEFAULT_IMAGE, Path.of("data/runs/7/repo"), job.input(), job.skills(), job.issues(), null, "Shiftlead", "s@example.com");
 
         Exit exit = sandbox(GENEROUS).run(relative, printed::add, () -> false);
 

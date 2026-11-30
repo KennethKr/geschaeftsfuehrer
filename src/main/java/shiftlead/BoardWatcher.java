@@ -17,7 +17,6 @@ import org.springframework.stereotype.Component;
 
 import shiftlead.github.Board;
 import shiftlead.github.BoardRef;
-import shiftlead.github.GitHubClient;
 import shiftlead.github.GitHubResult;
 import shiftlead.github.IssueComment;
 import shiftlead.github.RepoComment;
@@ -47,7 +46,7 @@ class BoardWatcher {
     private final ProjectStore projects;
     private final RunStore runs;
     private final AgentStarter starter;
-    private final GitHubClient github;
+    private final GitHubIdentity identity;
     private final int maxRunning;
     private final Duration quiet;
     private final Duration maxAge;
@@ -56,7 +55,7 @@ class BoardWatcher {
     private final Map<Long, String> problems = new ConcurrentHashMap<>();
 
     BoardWatcher(BoardStore board, AgentStore agents, ProjectStore projects, RunStore runs, AgentStarter starter,
-            GitHubClient github, @Value("${shiftlead.agents.max-running}") int maxRunning,
+            GitHubIdentity identity, @Value("${shiftlead.agents.max-running}") int maxRunning,
             @Value("${shiftlead.agents.quiet}") Duration quiet,
             @Value("${shiftlead.agents.max-age}") Duration maxAge) {
         this.board = board;
@@ -64,7 +63,7 @@ class BoardWatcher {
         this.projects = projects;
         this.runs = runs;
         this.starter = starter;
-        this.github = github;
+        this.identity = identity;
         this.maxRunning = maxRunning;
         this.quiet = quiet;
         this.maxAge = maxAge;
@@ -75,7 +74,7 @@ class BoardWatcher {
         for (Project project : board.watched()) {
             Optional<BoardRef> ref = BoardRef.parse(project.boardUrl());
             if (ref.isPresent()) {
-                switch (github.board(ref.get())) {
+                switch (identity.clientFor(project).board(ref.get())) {
                     case GitHubResult.Ok<Board> read -> {
                         problems.remove(project.id());
                         compare(project, read.value(), now);
@@ -134,7 +133,8 @@ class BoardWatcher {
             board.commentsSeenTo(repo.id(), now.toString()); // comments before the first look are not news
             return;
         }
-        if (!(github.commentsSince(repo.ref(), since.get()) instanceof GitHubResult.Ok<List<RepoComment>> read)) {
+        if (!(identity.clientFor(project).commentsSince(repo.ref(), since.get())
+                instanceof GitHubResult.Ok<List<RepoComment>> read)) {
             return; // the next look asks again from the same point
         }
         for (RepoComment comment : read.value()) {
@@ -152,7 +152,8 @@ class BoardWatcher {
         if (event.isEmpty()) {
             return;
         }
-        if (comment.body().contains(RunService.COMMENT_MARKER_START)) {
+        // Shiftlead's own: by its marker when it comments as the person, by its account when it is an app.
+        if (comment.body().contains(RunService.COMMENT_MARKER_START) || identity.bots().contains(comment.author())) {
             board.outcome(event.get(), "Ignored: Shiftlead's own comment.");
         } else if (!IssueComment.trusted(comment.authorAssociation())) {
             board.outcome(event.get(), "Ignored: " + comment.author() + " cannot push to the repo.");

@@ -64,6 +64,7 @@ abstract class AppTestBase {
         registry.add("shiftlead.docker.command", DOCKER::command);
         registry.add("shiftlead.runs.max-duration", () -> "30s");
         registry.add("shiftlead.runs.max-silence", () -> "2s");
+        registry.add("shiftlead.github.web-url", () -> "https://github.example");
         // Tests move time themselves by calling the agent clock.
         registry.add("shiftlead.agents.clock", () -> "false");
     }
@@ -78,7 +79,7 @@ abstract class AppTestBase {
 
     @BeforeEach
     void cleanSlate() {
-        for (String table : List.of("issue_wake", "issue_hops", "event", "board_item", "agent_rule", "run_filed_issue", "run", "agent", "project_repo", "repo", "project", "skill")) {
+        for (String table : List.of("github_app", "issue_wake", "issue_hops", "event", "board_item", "agent_rule", "run_filed_issue", "run", "agent", "project_repo", "repo", "project", "skill")) {
             jdbc.sql("delete from " + table).update();
         }
         GITHUB.reset();

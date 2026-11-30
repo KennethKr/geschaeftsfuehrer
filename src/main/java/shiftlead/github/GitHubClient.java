@@ -38,7 +38,7 @@ public interface GitHubClient {
     GitHubResult<Board> board(BoardRef board);
 
     /** Moves an item to a column of its board and answers with the item's id. */
-    GitHubResult<String> moveItem(Board board, String itemId, Board.Column column);
+    GitHubResult<String> moveItem(BoardRef ref, Board board, String itemId, Board.Column column);
 
     /** Comments made anywhere in the repo's issues at or after {@code since} (an ISO instant), oldest first. */
     GitHubResult<List<RepoComment>> commentsSince(RepoRef ref, String since);

@@ -29,6 +29,21 @@ class KeychainTest {
     }
 
     @Test
+    void aSecretIsFedToTheToolOnItsInputNotItsCommandLine(@org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        java.nio.file.Path received = temp.resolve("received");
+
+        assertThat(Keychain.feed("add-generic-password -w s3cret\n", "sh", "-c", "cat > '" + received + "'")).isTrue();
+
+        assertThat(java.nio.file.Files.readString(received)).isEqualTo("add-generic-password -w s3cret\n");
+    }
+
+    @Test
+    void aToolThatFailsOrIsMissingStoresNothing() {
+        assertThat(Keychain.feed("x", "sh", "-c", "cat > /dev/null; exit 3")).isFalse();
+        assertThat(Keychain.feed("x", "shiftlead-no-such-command")).isFalse();
+    }
+
+    @Test
     void aServiceWithNothingStoredYieldsNoSecret() {
         assertThat(Keychain.read("shiftlead-test-nothing-stored-here")).isEqualTo(Optional.empty());
     }

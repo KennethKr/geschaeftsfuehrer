@@ -19,6 +19,39 @@
         <p class="hint">The board's columns are the states agents can work on. Leave empty to disconnect.</p>
         <p class="problem" th:if="${boardProblem}" th:text="${boardProblem}">problem</p>
     </form>
+    <h2>GitHub identity</h2>
+    <p>This project acts as <strong th:text="${actsAs}">you</strong>.</p>
+    <form method="post" th:action="@{/projects/{id}/identity(id=${project.id()})}">
+        <label>Act as
+            <select name="identity">
+                <option value="token" th:selected="${!project.usesApp()}">me, with my personal token</option>
+                <option value="app" th:selected="${project.usesApp()}">the organisation's GitHub App</option>
+            </select>
+        </label>
+        <button>Switch</button>
+        <p class="problem" th:if="${identityProblem}" th:text="${identityProblem}">problem</p>
+    </form>
+    <ul th:unless="${owners.isEmpty()}">
+        <li th:each="owner : ${owners}">
+            <span th:text="${owner.name()}">owner</span>
+            <th:block th:if="${owner.app() == null}">
+                <span class="status">has no GitHub App yet.</span>
+                <form class="inline" method="post" th:action="@{/projects/{id}/github-app(id=${project.id()})}">
+                    <input type="hidden" name="owner" th:value="${owner.name()}">
+                    <button th:text="'Create a GitHub App for ' + ${owner.name()}">Create a GitHub App</button>
+                </form>
+            </th:block>
+            <th:block th:if="${owner.app() != null}">
+                <a th:href="${owner.app().htmlUrl()}" th:text="${owner.app().bot()}">shiftlead-acme[bot]</a>
+                <span class="status ok" th:if="${owner.app().installed()}">is installed.</span>
+                <span class="status problem" th:unless="${owner.app().installed()}">is not installed yet.
+                    <a th:href="${owner.app().installUrl()}">Install it on GitHub</a>, then check again.</span>
+                <form class="inline" method="post" th:action="@{/projects/{id}/github-app/check(id=${project.id()})}">
+                    <button>Check again</button>
+                </form>
+            </th:block>
+        </li>
+    </ul>
     <h2>Repos</h2>
     <section id="repos" th:fragment="repos"
              th:with="reposUrl=@{/projects/{id}/repos(id=${project.id()})}">

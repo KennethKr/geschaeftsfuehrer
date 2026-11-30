@@ -16,6 +16,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.web.util.HtmlUtils;
 
 import jakarta.servlet.http.HttpServletResponse;
+import shiftlead.github.GitHubClient;
 import shiftlead.run.Run;
 import shiftlead.run.RunLog;
 import shiftlead.run.RunRequest;
@@ -33,17 +34,17 @@ class RunController {
     private final RunStore runs;
     private final RunService service;
     private final RunLog log;
-    private final RunTargets targets;
+    private final GitHubIdentity identity;
     private final ProjectPage page;
 
     RunController(ProjectStore projects, SkillStore skills, RunStore runs, RunService service, RunLog log,
-            RunTargets targets, ProjectPage page) {
+            GitHubIdentity identity, ProjectPage page) {
         this.projects = projects;
         this.skills = skills;
         this.runs = runs;
         this.service = service;
         this.log = log;
-        this.targets = targets;
+        this.identity = identity;
         this.page = page;
     }
 
@@ -62,12 +63,14 @@ class RunController {
         try {
             Skill skill = RunTargets.need(Optional.ofNullable(skillId).flatMap(skills::skill), "Choose a skill.");
             List<Repo> repos = projects.reposOf(projectId);
+            GitHubClient github = identity.clientFor(project);
             RunTargets.Where where = issue.isBlank()
-                    ? targets.onRepo(repoId, branch, repos)
-                    : targets.onIssue(issue, repos);
+                    ? RunTargets.onRepo(github, repoId, branch, repos)
+                    : RunTargets.onIssue(github, issue, repos);
             Run run = service.start(new RunRequest(projectId, where.repo().id(), where.repo().ref(),
                     where.repo().imageOrDefault(), RunTargets.modelFor(runsOn, skill.model()), where.target(),
-                    skill.name(), skill.description(), skill.instructions(), "manual", RunRequest.Starter.NONE));
+                    skill.name(), skill.description(), skill.instructions(), "manual", RunRequest.Starter.NONE,
+                    identity.accessFor(project, where.repo().owner())));
             return "redirect:/runs/" + run.id();
         } catch (RunTargets.Rejected rejected) {
             Pages.rejected(response);

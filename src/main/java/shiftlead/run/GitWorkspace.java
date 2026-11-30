@@ -18,7 +18,7 @@ import shiftlead.github.RepoRef;
 import shiftlead.github.TokenSource;
 
 /**
- * Gets a repo into a run and the run's commits out again.
+ * Gets a repo into a run and the run's commits out again, with whichever token the run acts with.
  *
  * <p>The agent works in {@code repo}, which the host must treat as untrusted afterwards: its
  * git config and hooks are the agent's. So the host never runs git inside it. Commits are
@@ -46,20 +46,19 @@ public class GitWorkspace {
     }
 
     private final String gitUrl;
-    private final TokenSource tokens;
 
-    public GitWorkspace(@Value("${shiftlead.github.git-url}") String gitUrl, TokenSource tokens) {
+    public GitWorkspace(@Value("${shiftlead.github.git-url}") String gitUrl) {
         this.gitUrl = gitUrl;
-        this.tokens = tokens;
     }
 
     /**
      * Clones the repo into {@code runDir/repo} on {@code branch}: continuing it if an earlier run
      * pushed it, otherwise starting it from {@code baseBranch}.
      */
-    public Checkout checkOut(RepoRef repo, String baseBranch, String branch, Path runDir) throws GitFailed {
+    public Checkout checkOut(TokenSource tokens, RepoRef repo, String baseBranch, String branch, Path runDir)
+            throws GitFailed {
         Path clone = runDir.resolve("repo");
-        boolean continued = remoteHas(repo, branch);
+        boolean continued = remoteHas(tokens, repo, branch);
         git("clone", authentication(tokens.token()), null,
                 "clone", "--quiet", "--branch", continued ? branch : baseBranch, url(repo), clone.toString());
         if (!continued) {
@@ -69,7 +68,7 @@ public class GitWorkspace {
         return new Checkout(clone, runDir.resolve("outbox.git"), branch, baseBranch, base, continued);
     }
 
-    private boolean remoteHas(RepoRef repo, String branch) throws GitFailed {
+    private boolean remoteHas(TokenSource tokens, RepoRef repo, String branch) throws GitFailed {
         Processes.Finished listed = run("ls-remote", authentication(tokens.token()), null,
                 "ls-remote", "--exit-code", "--heads", url(repo), "refs/heads/" + branch);
         if (listed.exitCode() != 0 && listed.exitCode() != 2) { // 2: the remote answered, and has no such branch
@@ -90,7 +89,7 @@ public class GitWorkspace {
     }
 
     /** Pushes the collected commits as a new branch. Never forces. */
-    public void push(RepoRef repo, Checkout checkout) throws GitFailed {
+    public void push(TokenSource tokens, RepoRef repo, Checkout checkout) throws GitFailed {
         String ref = "refs/heads/" + checkout.branch();
         git("push", authentication(tokens.token()), null,
                 "--git-dir=" + checkout.outbox(), "push", "--quiet", url(repo), ref + ":" + ref);

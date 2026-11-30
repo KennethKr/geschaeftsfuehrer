@@ -63,9 +63,10 @@ public class DockerSandbox {
 
     /**
      * What a container needs: the clone to work in, the prompt, the skills, somewhere to leave
-     * issue drafts, and the model to run on (null leaves that to the CLI).
+     * issue drafts, the model to run on (null leaves that to the CLI), and whose name its commits carry.
      */
-    public record Job(long runId, String image, Path repo, Path input, Path skills, Path issues, String model) {}
+    public record Job(long runId, String image, Path repo, Path input, Path skills, Path issues, String model,
+            String authorName, String authorEmail) {}
 
     public record Limits(Duration total, Duration silence) {}
 
@@ -214,10 +215,10 @@ public class DockerSandbox {
                 "--env", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1",
                 "--env", "BASH_DEFAULT_TIMEOUT_MS=1200000",
                 "--env", "BASH_MAX_TIMEOUT_MS=3600000",
-                "--env", "GIT_AUTHOR_NAME=Shiftlead",
-                "--env", "GIT_AUTHOR_EMAIL=shiftlead@users.noreply.github.com",
-                "--env", "GIT_COMMITTER_NAME=Shiftlead",
-                "--env", "GIT_COMMITTER_EMAIL=shiftlead@users.noreply.github.com"));
+                "--env", "GIT_AUTHOR_NAME=" + job.authorName(),
+                "--env", "GIT_AUTHOR_EMAIL=" + job.authorEmail(),
+                "--env", "GIT_COMMITTER_NAME=" + job.authorName(),
+                "--env", "GIT_COMMITTER_EMAIL=" + job.authorEmail()));
         if (job.model() != null) {
             // As a variable, not a flag in the shell line below, so its value can never become a command.
             command.addAll(List.of("--env", "ANTHROPIC_MODEL=" + job.model()));

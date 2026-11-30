@@ -6,4 +6,4 @@ package shiftlead.run;
  */
 public record NewRun(long projectId, long repoId, Integer issueNumber, String issueTitle, String issueUrl,
         String targetBranch, String skillName, String skillDescription, String skillInstructions, String model,
-        String trigger, Long agentId, String agentName) {}
+        String trigger, Long agentId, String agentName, String actedAs) {}

@@ -3,8 +3,6 @@ package shiftlead;
 import java.util.List;
 import java.util.Optional;
 
-import org.springframework.stereotype.Component;
-
 import shiftlead.github.GitHubClient;
 import shiftlead.github.GitHubRepo;
 import shiftlead.github.GitHubResult;
@@ -13,9 +11,13 @@ import shiftlead.github.IssueRef;
 import shiftlead.run.ModelName;
 import shiftlead.run.RunRequest.Target;
 
-/** Turns what a person typed when starting a run into where it runs and what it works on. */
-@Component
-class RunTargets {
+/**
+ * Turns what a person typed when starting a run into where it runs and what it works on.
+ * GitHub is asked through the client it is given: the one acting as the project has chosen.
+ */
+final class RunTargets {
+
+    private RunTargets() {}
 
     /** What was typed cannot be run. The message is what the person is told. */
     static final class Rejected extends RuntimeException {
@@ -23,12 +25,6 @@ class RunTargets {
         Rejected(String message) {
             super(message);
         }
-    }
-
-    private final GitHubClient github;
-
-    RunTargets(GitHubClient github) {
-        this.github = github;
     }
 
     /** The model typed for this run, or else {@code otherwise}; null leaves it to the CLI. */
@@ -46,15 +42,15 @@ class RunTargets {
     /** Which repo a run is on, and what it works on there. */
     record Where(Repo repo, Target target) {}
 
-    Where onIssue(String typed, List<Repo> repos) {
+    static Where onIssue(GitHubClient github, String typed, List<Repo> repos) {
         IssueRef ref = need(IssueRef.parse(typed),
                 "Enter an issue as its GitHub URL, as owner/name#12, or as a number.");
         Repo repo = repoOf(ref, repos);
-        return new Where(repo, new Target.OnIssue(issue(repo, ref.number())));
+        return new Where(repo, new Target.OnIssue(issue(github, repo, ref.number())));
     }
 
     /** A job: the chosen repo, on the branch given or its default branch. */
-    Where onRepo(Long repoId, String typedBranch, List<Repo> repos) {
+    static Where onRepo(GitHubClient github, Long repoId, String typedBranch, List<Repo> repos) {
         Repo repo = repoId == null && repos.size() == 1
                 ? repos.get(0)
                 : need(repos.stream().filter(candidate -> Long.valueOf(candidate.id()).equals(repoId)).findFirst(),
@@ -87,7 +83,7 @@ class RunTargets {
         return repos.get(0);
     }
 
-    private Issue issue(Repo repo, int number) {
+    private static Issue issue(GitHubClient github, Repo repo, int number) {
         Issue issue = switch (github.getIssue(repo.ref(), number)) {
             case GitHubResult.Ok<Issue> found -> found.value();
             case GitHubResult.Failed<Issue> failed ->
