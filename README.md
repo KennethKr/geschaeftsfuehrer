@@ -7,7 +7,7 @@ A local web UI and daemon for managing, scheduling and running Claude Code skill
 - [`docs/brief.md`](docs/brief.md): what we are building, the design decisions, and the build order.
 - [`CLAUDE.md`](CLAUDE.md): stack and conventions for Claude Code sessions in this repo.
 
-Status: slices 1 to 6 are built (projects, repos, skill library, runs, jobs, agents). Next is slice 7, the poller, in the brief.
+Status: slices 1 to 7 are built: projects, repos, skills, runs, jobs, agents, and the board watcher that makes column agents react by themselves.
 
 ## Running
 
@@ -57,6 +57,10 @@ Each run keeps its files under `data/runs/<id>/`: the prompt the agent was given
 An agent is a skill put to work in a project. Open a project and follow "Agents".
 
 - **On a schedule:** pick a skill, a repo and a cron expression such as `0 6 * * 1` (Mondays at 06:00, this Mac's time). The agent runs as a job and raises issues for what it finds. At most two runs go at once; the rest wait their turn. An agent that fails three times in a row switches itself off and says why.
-- **On issues in a board column:** connect the project's GitHub Projects board on the project page first; the token needs **Projects: Read-only** under Organization permissions. These agents are not active yet and can be run by hand on an issue.
+- **On issues in a board column:** connect the project's GitHub Projects board on the project page first. The agent runs when an issue is moved into its column, and again when someone who can push comments on an issue there, after two quiet minutes. Issues already in the column are left alone unless you press "Run on all".
+- **Handing over:** a column agent can have rules such as "if it ends with Status: done, move to In review". The next column's agent then picks the issue up. After six moves by agents with no person involved, the issue stops and waits for you.
+- **Activity:** each project has an Activity page showing what Shiftlead noticed and what it did about it.
+
+The token needs **Projects** under Organization permissions: Read-only to watch a board, Read and write to move cards.
 
 Every agent has a "Run now" button that uses its own settings.
