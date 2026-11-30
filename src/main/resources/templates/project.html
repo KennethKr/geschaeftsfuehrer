@@ -10,6 +10,14 @@
         <button>Rename</button>
         <p class="problem" th:if="${nameProblem}" th:text="${nameProblem}">problem</p>
     </form>
+    <p><a th:href="@{/projects/{id}/agents(id=${project.id()})}">Agents</a></p>
+    <form method="post" th:action="@{/projects/{id}/board(id=${project.id()})}">
+        <label>Board <input name="board" autocomplete="off" placeholder="GitHub Projects board URL"
+                            th:value="${typedBoard} ?: ${project.boardUrl()}"></label>
+        <button>Connect</button>
+        <p class="hint">The board's columns are the states agents can work on. Leave empty to disconnect.</p>
+        <p class="problem" th:if="${boardProblem}" th:text="${boardProblem}">problem</p>
+    </form>
     <h2>Repos</h2>
     <section id="repos" th:fragment="repos"
              th:with="reposUrl=@{/projects/{id}/repos(id=${project.id()})}">

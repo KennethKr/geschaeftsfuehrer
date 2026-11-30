@@ -64,6 +64,8 @@ abstract class AppTestBase {
         registry.add("shiftlead.docker.command", DOCKER::command);
         registry.add("shiftlead.runs.max-duration", () -> "30s");
         registry.add("shiftlead.runs.max-silence", () -> "2s");
+        // Tests move time themselves by calling the agent clock.
+        registry.add("shiftlead.agents.clock", () -> "false");
     }
 
     @Value("${local.server.port}")
@@ -76,7 +78,7 @@ abstract class AppTestBase {
 
     @BeforeEach
     void cleanSlate() {
-        for (String table : List.of("run_filed_issue", "run", "project_repo", "repo", "project", "skill")) {
+        for (String table : List.of("run_filed_issue", "run", "agent", "project_repo", "repo", "project", "skill")) {
             jdbc.sql("delete from " + table).update();
         }
         GITHUB.reset();
@@ -84,6 +86,26 @@ abstract class AppTestBase {
         token = TOKEN;
         claudeToken = CLAUDE_TOKEN;
         DOCKER.reset();
+    }
+
+    /** Waits until no run is in progress. */
+    void awaitRuns() throws InterruptedException {
+        eventually(() -> org.assertj.core.api.Assertions.assertThat(count("run where status = 'running'")).isZero());
+    }
+
+    /** Retries an assertion for a few seconds: for things that settle just after a run ends. */
+    void eventually(Runnable assertion) throws InterruptedException {
+        AssertionError last = null;
+        for (int i = 0; i < 400; i++) {
+            try {
+                assertion.run();
+                return;
+            } catch (AssertionError e) {
+                last = e;
+                Thread.sleep(25);
+            }
+        }
+        throw last;
     }
 
     int count(String table) {

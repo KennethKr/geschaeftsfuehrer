@@ -2,6 +2,7 @@ package shiftlead;
 
 import static shiftlead.Pages.existing;
 
+import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 
@@ -22,9 +23,11 @@ class SkillController {
     private static final String TO_LIBRARY = "redirect:/skills";
 
     private final SkillStore store;
+    private final AgentStore agents;
 
-    SkillController(SkillStore store) {
+    SkillController(SkillStore store, AgentStore agents) {
         this.store = store;
+        this.agents = agents;
     }
 
     @GetMapping("/skills")
@@ -60,8 +63,14 @@ class SkillController {
     }
 
     @PostMapping("/skills/{skillId}/delete")
-    String delete(@PathVariable long skillId) {
-        existing(store.skill(skillId));
+    String delete(@PathVariable long skillId, Model model, HttpServletResponse response) {
+        Skill skill = existing(store.skill(skillId));
+        List<String> users = agents.usingSkill(skillId);
+        if (!users.isEmpty()) {
+            Pages.rejected(response);
+            return editor(model, skillId, skill.form(), Map.of("name",
+                    "This skill is used by the agent(s) " + String.join(", ", users) + ". Change or delete them first."));
+        }
         store.delete(skillId);
         return TO_LIBRARY;
     }

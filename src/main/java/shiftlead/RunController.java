@@ -4,7 +4,6 @@ import static shiftlead.Pages.existing;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.regex.Pattern;
 
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
@@ -17,16 +16,9 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.web.util.HtmlUtils;
 
 import jakarta.servlet.http.HttpServletResponse;
-import shiftlead.github.GitHubClient;
-import shiftlead.github.GitHubRepo;
-import shiftlead.github.GitHubResult;
-import shiftlead.github.Issue;
-import shiftlead.github.IssueRef;
-import shiftlead.run.ModelName;
 import shiftlead.run.Run;
 import shiftlead.run.RunLog;
 import shiftlead.run.RunRequest;
-import shiftlead.run.RunRequest.Target;
 import shiftlead.run.RunService;
 import shiftlead.run.RunStore;
 
@@ -35,33 +27,23 @@ class RunController {
 
     private static final String RUN = "run";
 
-    /** Branch names git accepts, and never anything git would read as an option. */
-    private static final Pattern BRANCH = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._/-]{0,200}");
-
-    /** A start form sent back for correction. The message is what the person is told. */
-    private static final class Rejected extends RuntimeException {
-
-        Rejected(String message) {
-            super(message);
-        }
-    }
 
     private final ProjectStore projects;
     private final SkillStore skills;
     private final RunStore runs;
     private final RunService service;
     private final RunLog log;
-    private final GitHubClient github;
+    private final RunTargets targets;
     private final ProjectPage page;
 
     RunController(ProjectStore projects, SkillStore skills, RunStore runs, RunService service, RunLog log,
-            GitHubClient github, ProjectPage page) {
+            RunTargets targets, ProjectPage page) {
         this.projects = projects;
         this.skills = skills;
         this.runs = runs;
         this.service = service;
         this.log = log;
-        this.github = github;
+        this.targets = targets;
         this.page = page;
     }
 
@@ -78,14 +60,16 @@ class RunController {
             HttpServletResponse response) {
         Project project = existing(projects.project(projectId));
         try {
-            Skill skill = need(Optional.ofNullable(skillId).flatMap(skills::skill), "Choose a skill.");
+            Skill skill = RunTargets.need(Optional.ofNullable(skillId).flatMap(skills::skill), "Choose a skill.");
             List<Repo> repos = projects.reposOf(projectId);
-            Where where = issue.isBlank() ? onRepo(repoId, branch, repos) : onIssue(issue, repos);
+            RunTargets.Where where = issue.isBlank()
+                    ? targets.onRepo(repoId, branch, repos)
+                    : targets.onIssue(issue, repos);
             Run run = service.start(new RunRequest(projectId, where.repo().id(), where.repo().ref(),
-                    where.repo().imageOrDefault(), modelFor(runsOn, skill), where.target(), skill.name(),
-                    skill.description(), skill.instructions(), "manual"));
+                    where.repo().imageOrDefault(), RunTargets.modelFor(runsOn, skill.model()), where.target(),
+                    skill.name(), skill.description(), skill.instructions(), "manual", RunRequest.Starter.NONE));
             return "redirect:/runs/" + run.id();
-        } catch (Rejected rejected) {
+        } catch (RunTargets.Rejected rejected) {
             Pages.rejected(response);
             model.addAttribute("runProblem", rejected.getMessage());
             model.addAttribute("typedIssue", issue);
@@ -136,75 +120,4 @@ class RunController {
         return "redirect:/runs/" + runId;
     }
 
-    /** The model chosen for this run, or else the skill's; null leaves it to the CLI. */
-    private static String modelFor(String typed, Skill skill) {
-        String chosen = typed.strip();
-        if (chosen.isEmpty()) {
-            return skill.model();
-        }
-        if (!ModelName.valid(chosen)) {
-            throw new Rejected(ModelName.PROBLEM);
-        }
-        return chosen;
-    }
-
-    /** Which repo a run is on, and what it works on there. */
-    private record Where(Repo repo, Target target) {}
-
-    private Where onIssue(String typed, List<Repo> repos) {
-        IssueRef ref = need(IssueRef.parse(typed),
-                "Enter an issue as its GitHub URL, as owner/name#12, or as a number.");
-        Repo repo = repoOf(ref, repos);
-        return new Where(repo, new Target.OnIssue(issue(repo, ref.number())));
-    }
-
-    /** A job: the chosen repo, on the branch given or its default branch. */
-    private Where onRepo(Long repoId, String typedBranch, List<Repo> repos) {
-        Repo repo = repoId == null && repos.size() == 1
-                ? repos.get(0)
-                : need(repos.stream().filter(candidate -> Long.valueOf(candidate.id()).equals(repoId)).findFirst(),
-                        "Paste an issue URL, or choose a repo to run on.");
-        String branch = typedBranch.strip();
-        if (branch.isEmpty()) {
-            branch = switch (github.getRepo(repo.ref())) {
-                case GitHubResult.Ok<GitHubRepo> found -> found.value().defaultBranch();
-                case GitHubResult.Failed<GitHubRepo> failed ->
-                        throw new Rejected("Could not read " + repo.fullName() + ". " + failed.failure().message());
-            };
-        } else if (!BRANCH.matcher(branch).matches() || branch.contains("..")) {
-            throw new Rejected("That does not look like a branch name.");
-        }
-        return new Where(repo, new Target.OnBranch(branch));
-    }
-
-    /** The project's repo the issue belongs to. A bare number only works when there is no doubt which repo. */
-    private static Repo repoOf(IssueRef ref, List<Repo> repos) {
-        if (ref.repo().isPresent()) {
-            String named = ref.repo().get().owner() + "/" + ref.repo().get().name();
-            return need(repos.stream().filter(repo -> repo.fullName().equalsIgnoreCase(named)).findFirst(),
-                    named + " is not one of this project's repos.");
-        }
-        if (repos.size() != 1) {
-            throw new Rejected(repos.isEmpty()
-                    ? "Add a repo to the project first."
-                    : "This project has several repos, so paste the issue's URL.");
-        }
-        return repos.get(0);
-    }
-
-    private Issue issue(Repo repo, int number) {
-        Issue issue = switch (github.getIssue(repo.ref(), number)) {
-            case GitHubResult.Ok<Issue> found -> found.value();
-            case GitHubResult.Failed<Issue> failed ->
-                    throw new Rejected("Could not read " + repo.fullName() + "#" + number + ". " + failed.failure().message());
-        };
-        if (issue.isPullRequest()) {
-            throw new Rejected(repo.fullName() + "#" + number + " is a pull request, not an issue.");
-        }
-        return issue;
-    }
-
-    private static <T> T need(Optional<T> wanted, String otherwise) {
-        return wanted.orElseThrow(() -> new Rejected(otherwise));
-    }
 }

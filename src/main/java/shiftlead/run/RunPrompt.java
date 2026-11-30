@@ -26,9 +26,9 @@ public final class RunPrompt {
      * @param boundary an unguessable token on the markers around GitHub text, so that text
      *                 cannot fake the end of its own block
      */
-    public static String forIssue(String skill, RepoRef repo, Workspace workspace, Issue issue,
+    public static String forIssue(String skill, RepoRef repo, Workspace workspace, String extra, Issue issue,
             List<IssueComment> comments, String boundary) {
-        StringBuilder prompt = opening(skill, repo, workspace,
+        StringBuilder prompt = opening(skill, repo, workspace, extra,
                 "Your final message is posted as a comment on the issue. Write it for the people following the issue.");
         prompt.append("""
                 ## The issue
@@ -55,9 +55,9 @@ public final class RunPrompt {
      *
      * @param filed what this skill has raised before, so it is not raised again
      */
-    public static String forJob(String skill, RepoRef repo, Workspace workspace, List<FiledIssue> filed,
-            String boundary) {
-        StringBuilder prompt = opening(skill, repo, workspace,
+    public static String forJob(String skill, RepoRef repo, Workspace workspace, String extra,
+            List<FiledIssue> filed, String boundary) {
+        StringBuilder prompt = opening(skill, repo, workspace, extra,
                 "Your final message is kept as this run's summary in Shiftlead and posted nowhere."
                         + " Anything a person should act on must be raised as an issue.");
         prompt.append("""
@@ -91,7 +91,11 @@ public final class RunPrompt {
         return HexFormat.of().formatHex(random);
     }
 
-    private static StringBuilder opening(String skill, RepoRef repo, Workspace workspace, String finalMessage) {
+    /**
+     * @param extra what the person who set up the agent wants on top of the skill; empty when nothing
+     */
+    private static StringBuilder opening(String skill, RepoRef repo, Workspace workspace, String extra,
+            String finalMessage) {
         StringBuilder prompt = new StringBuilder();
         prompt.append("/").append(skill).append("\n\n");
         prompt.append("""
@@ -119,6 +123,11 @@ public final class RunPrompt {
                                 + "...HEAD` shows what it changes."
                         : "The branch was just started from origin/" + workspace.baseBranch() + ".",
                 workspace.baseBranch(), finalMessage, IssueDrafts.CONTAINER_PATH));
+        if (!extra.isBlank()) {
+            prompt.append("## Extra instructions for this run\n\n")
+                    .append("The person who set this up asks, on top of what your skill says:\n\n")
+                    .append(extra.strip()).append("\n\n");
+        }
         return prompt;
     }
 

@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import jakarta.servlet.http.HttpServletResponse;
+import shiftlead.github.BoardRef;
 import shiftlead.github.GitHubClient;
 import shiftlead.github.GitHubRepo;
 import shiftlead.github.GitHubResult;
@@ -101,6 +102,36 @@ class ProjectController {
         Project project = existing(store.project(projectId));
         store.unlinkRepo(projectId, repoId);
         return repos(project, model, true);
+    }
+
+    /**
+     * Connects the project to a Projects board, whose columns become its issue states.
+     * The board has to be readable now, so a wrong address or a missing permission shows at once.
+     * A blank address disconnects it.
+     */
+    @PostMapping("/projects/{projectId}/board")
+    String connectBoard(@PathVariable long projectId, @RequestParam String board, Model model,
+            HttpServletResponse response) {
+        Project project = existing(store.project(projectId));
+        if (board.isBlank()) {
+            store.board(projectId, null);
+            return redirectTo(project);
+        }
+        Optional<BoardRef> ref = BoardRef.parse(board);
+        String problem = ref.isEmpty()
+                ? "Paste the board's address, such as https://github.com/orgs/acme/projects/1."
+                : switch (github.boardColumns(ref.get())) {
+                    case GitHubResult.Ok<java.util.List<String>> readable -> null;
+                    case GitHubResult.Failed<java.util.List<String>> failed -> "Could not read the board. "
+                            + failed.failure().message()
+                            + " For an organisation's board the token needs Projects: Read-only under Organization permissions.";
+                };
+        if (problem != null) {
+            model.addAttribute("typedBoard", board);
+            return rejected(response, model, "boardProblem", problem, repos(project, model, false));
+        }
+        store.board(projectId, ref.get().url());
+        return redirectTo(project);
     }
 
     /** Names the container image a repo's runs use. Blank goes back to the default image. */

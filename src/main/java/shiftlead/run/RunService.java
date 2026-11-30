@@ -71,11 +71,12 @@ public class RunService {
     private final DockerSandbox sandbox;
     private final Limits limits;
     private final int maxIssues;
+    private final List<RunListener> listeners;
     private final ExecutorService runs = Executors.newVirtualThreadPerTaskExecutor();
     private final Map<Long, AtomicBoolean> stopRequests = new ConcurrentHashMap<>();
 
     RunService(RunStore store, RunLog log, GitHubClient github, GitWorkspace git, DockerSandbox sandbox,
-            Limits limits, @Value("${shiftlead.runs.max-issues}") int maxIssues) {
+            Limits limits, @Value("${shiftlead.runs.max-issues}") int maxIssues, List<RunListener> listeners) {
         this.store = store;
         this.log = log;
         this.github = github;
@@ -83,6 +84,7 @@ public class RunService {
         this.sandbox = sandbox;
         this.limits = limits;
         this.maxIssues = maxIssues;
+        this.listeners = listeners;
     }
 
     /** Starts a run, or answers the one already active on that issue. */
@@ -154,6 +156,7 @@ public class RunService {
             store.finish(runId, status, detail, result);
             stopRequests.remove(runId);
             log.close(runId);
+            store.run(runId).ifPresent(run -> listeners.forEach(listener -> listener.finished(run)));
         }
     }
 
@@ -187,15 +190,16 @@ public class RunService {
                 GitHubRepo repo = answer(github.getRepo(request.repo()), "Could not read the repo");
                 // One branch per issue, so each run builds on the last and the pull request follows along.
                 checkout = checkOut(runId, request, repo.defaultBranch(), "shiftlead/issue-" + issue.number());
-                prompt = RunPrompt.forIssue(request.skillName(), request.repo(), workspace(checkout), issue,
-                        comments, boundary);
+                prompt = RunPrompt.forIssue(request.skillName(), request.repo(), workspace(checkout),
+                        request.starter().extraInstructions(), issue, comments, boundary);
             }
             case Target.OnBranch onBranch -> {
                 List<FiledIssue> filed = answer(github.listFiled(request.repo(), skillLabel(request.skillName())),
                         "Could not read what this skill has raised before");
                 checkout = checkOut(runId, request, onBranch.branch(),
                         "shiftlead/job-" + request.skillName() + "-run-" + runId);
-                prompt = RunPrompt.forJob(request.skillName(), request.repo(), workspace(checkout), filed, boundary);
+                prompt = RunPrompt.forJob(request.skillName(), request.repo(), workspace(checkout),
+                        request.starter().extraInstructions(), filed, boundary);
             }
         }
         try {

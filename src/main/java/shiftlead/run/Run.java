@@ -7,7 +7,12 @@ package shiftlead.run;
 public record Run(long id, long projectId, long repoId, String repo, Integer issueNumber, String issueTitle,
         String issueUrl, String targetBranch, String skillName, String skillDescription, String skillInstructions,
         String model, String trigger, RunStatus status, String detail, String result, String commentUrl, String pullRequestUrl,
-        String branch, String startedAt, String finishedAt) {
+        String branch, String startedAt, String finishedAt, Long agentId, String agentName) {
+
+    /** Who started it, in words: the agent's name, or how it was started. */
+    public String startedBy() {
+        return agentName == null ? trigger : agentName + " (" + trigger + ")";
+    }
 
     public boolean running() {
         return status == RunStatus.RUNNING;

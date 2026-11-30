@@ -17,7 +17,7 @@
         <dt>Model</dt>
         <dd th:text="${run.model()} ?: 'the CLI\'s default'">model</dd>
         <dt>Started by</dt>
-        <dd th:text="${run.trigger()}">manual</dd>
+        <dd th:text="${run.startedBy()}">manual</dd>
         <dt>Status</dt>
         <dd><span class="status" th:classappend="'run-' + ${run.status().stored()}"
                   th:text="${run.status().label()}">Running</span>

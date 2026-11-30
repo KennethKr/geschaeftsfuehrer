@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head(${agent.name()} + ' · Shiftlead')}"></head>
+<body>
+<nav th:replace="~{layout :: nav}"></nav>
+<main>
+    <p><a th:href="@{/projects/{id}/agents(id=${project.id()})}">Agents</a></p>
+    <h1>Edit agent</h1>
+    <form class="fields" method="post" th:fragment="agentForm(action)"
+          th:action="${action} ?: @{/agents/{id}(id=${agent.id()})}">
+        <label>Name
+            <input name="name" required maxlength="100" autocomplete="off" th:value="${form.name()}">
+        </label>
+        <p class="problem" th:if="${problems['name']}" th:text="${problems['name']}">problem</p>
+
+        <label>Skill
+            <select name="skill" required>
+                <option th:each="skill : ${skills}" th:value="${skill.id()}" th:text="${skill.name()}"
+                        th:selected="${skill.id() == form.skillId()}">skill</option>
+            </select>
+        </label>
+        <p class="problem" th:if="${problems['skill']}" th:text="${problems['skill']}">problem</p>
+
+        <fieldset>
+            <legend><label><input type="radio" name="kind" value="schedule" th:checked="${form.scheduled()}">
+                On a schedule</label></legend>
+            <label>Repo
+                <select name="repo">
+                    <option th:each="repo : ${repos}" th:value="${repo.id()}" th:text="${repo.fullName()}"
+                            th:selected="${repo.id() == form.repoId()}">owner/name</option>
+                </select>
+            </label>
+            <p class="problem" th:if="${problems['repo']}" th:text="${problems['repo']}">problem</p>
+            <label>Branch
+                <input name="branch" autocomplete="off" placeholder="default branch" th:value="${form.branch()}">
+            </label>
+            <p class="problem" th:if="${problems['branch']}" th:text="${problems['branch']}">problem</p>
+            <label>Schedule
+                <input name="cron" autocomplete="off" placeholder="0 6 * * 1" th:value="${form.cron()}">
+            </label>
+            <p class="hint">Cron: minute, hour, day of month, month, day of week, in this Mac's time.
+                <code>0 6 * * 1</code> is Mondays at 06:00. <code>@daily</code>, <code>@weekly</code> and
+                <code>@hourly</code> work too.</p>
+            <p class="hint" th:unless="${upcoming.isEmpty()}">Comes round next:
+                <span th:each="moment, each : ${upcoming}"
+                      th:text="${moment} + (${each.last} ? '' : ', ')">Monday 7 December 06:00</span></p>
+            <p class="problem" th:if="${problems['cron']}" th:text="${problems['cron']}">problem</p>
+        </fieldset>
+
+        <fieldset>
+            <legend><label><input type="radio" name="kind" value="state" th:checked="${!form.scheduled()}">
+                On issues in a board column</label></legend>
+            <p class="hint">Not active yet: the agent starts reacting to the board when Shiftlead can watch it.
+                Until then it can be run by hand on an issue.</p>
+            <p th:if="${columns == null}">Connect a board on the project page first.</p>
+            <p class="problem" th:if="${columns != null and columns.problem() != null}"
+               th:text="${columns.problem()}">problem</p>
+            <label th:if="${columns != null and columns.problem() == null}">Column
+                <select name="boardColumn">
+                    <option th:each="column : ${columns.names()}" th:value="${column}" th:text="${column}"
+                            th:selected="${column == form.boardColumn()}">Todo</option>
+                </select>
+            </label>
+            <p class="problem" th:if="${problems['boardColumn']}" th:text="${problems['boardColumn']}">problem</p>
+        </fieldset>
+        <p class="problem" th:if="${problems['kind']}" th:text="${problems['kind']}">problem</p>
+
+        <label>Model
+            <input name="model" maxlength="100" autocomplete="off" list="models" placeholder="the skill's model"
+                   th:value="${form.model()}">
+        </label>
+        <datalist id="models">
+            <option value="opus"></option>
+            <option value="sonnet"></option>
+            <option value="haiku"></option>
+        </datalist>
+        <p class="problem" th:if="${problems['model']}" th:text="${problems['model']}">problem</p>
+
+        <label>Extra instructions
+            <textarea name="instructions" class="short" th:text="${form.instructions()}"></textarea>
+        </label>
+        <p class="hint">Optional. What this agent should do on top of its skill, such as "only look at the payments module".</p>
+        <p class="problem" th:if="${problems['instructions']}" th:text="${problems['instructions']}">problem</p>
+
+        <button>Save</button>
+    </form>
+    <form method="post" th:action="@{/agents/{id}/delete(id=${agent.id()})}"
+          onsubmit="return confirm('Delete this agent? Its past runs are kept.')">
+        <button>Delete</button>
+    </form>
+</main>
+</body>
+</html>

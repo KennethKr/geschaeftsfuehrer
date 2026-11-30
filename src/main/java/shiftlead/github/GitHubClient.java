@@ -28,6 +28,12 @@ public interface GitHubClient {
     /** Opens an issue and answers with its URL. */
     GitHubResult<String> createIssue(RepoRef ref, IssueDraft draft);
 
+    /**
+     * The columns of a Projects board: the options of its Status field, in board order.
+     * Empty when the board has no Status field.
+     */
+    GitHubResult<List<String>> boardColumns(BoardRef board);
+
     /** The issues carrying this label, open and closed, newest first. At most a hundred. */
     GitHubResult<List<FiledIssue>> listFiled(RepoRef ref, String label);
 }

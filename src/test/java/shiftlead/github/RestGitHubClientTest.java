@@ -361,6 +361,76 @@ class RestGitHubClientTest {
         assertThat(client.listFiled(HELLO, "l")).isEqualTo(failed(Failure.UNREACHABLE));
     }
 
+    // --- Boards ---
+
+    static final BoardRef BOARD = new BoardRef(true, "acme", 7);
+
+    @Test
+    void readsABoardsColumnsFromItsStatusField() {
+        github.respond("POST", "/graphql", 200, Map.of(), """
+                {"data": {"organization": {"projectV2": {"field": {"options": [
+                    {"name": "Todo"}, {"name": "In progress"}, {"name": "Done"}]}}}}}""");
+
+        assertThat(client.boardColumns(BOARD)).isEqualTo(new Ok<>(List.of("Todo", "In progress", "Done")));
+        GitHubStub.Request sent = github.requests().get(0);
+        assertThat(sent.method()).isEqualTo("POST");
+        assertThat(sent.path()).isEqualTo("/graphql");
+        assertThat(sent.authorization()).isEqualTo(AUTH);
+        assertThat(sent.body())
+                .contains("organization(login: $owner)")
+                .contains("projectV2(number: $number)")
+                .contains("field(name: \\\"Status\\\")")
+                .contains("\"owner\":\"acme\"")
+                .contains("\"number\":7");
+    }
+
+    @Test
+    void readsAUsersBoardThroughTheUser() {
+        github.respond("POST", "/graphql", 200, Map.of(),
+                "{\"data\": {\"user\": {\"projectV2\": {\"field\": {\"options\": [{\"name\": \"Backlog\"}]}}}}}");
+
+        assertThat(client.boardColumns(new BoardRef(false, "octocat", 2))).isEqualTo(new Ok<>(List.of("Backlog")));
+        assertThat(github.requests().get(0).body()).contains("user(login: $owner)").doesNotContain("organization(");
+    }
+
+    @Test
+    void aBoardGitHubWillNotShowIsNotFoundEvenThoughTheAnswerIsOk() {
+        for (String answer : new String[] {
+                "{\"data\": {\"organization\": {\"projectV2\": null}}, \"errors\": [{\"type\": \"NOT_FOUND\"}]}",
+                "{\"data\": {\"organization\": null}, \"errors\": [{\"type\": \"FORBIDDEN\"}]}",
+                "{\"data\": null, \"errors\": [{\"message\": \"Resource not accessible by personal access token\"}]}",
+                "{\"errors\": [{\"message\": \"no\"}]}"}) {
+            github.respond("POST", "/graphql", 200, Map.of(), answer);
+
+            assertThat(client.boardColumns(BOARD)).as(answer).isEqualTo(failed(Failure.NOT_FOUND));
+        }
+    }
+
+    @Test
+    void aBoardWithoutAStatusFieldHasNoColumns() {
+        for (String field : new String[] {"null", "{}", "{\"options\": null}"}) {
+            github.respond("POST", "/graphql", 200, Map.of(),
+                    "{\"data\": {\"organization\": {\"projectV2\": {\"field\": " + field + "}}}}");
+
+            assertThat(client.boardColumns(BOARD)).as(field).isEqualTo(new Ok<>(List.of()));
+        }
+    }
+
+    @Test
+    void aColumnWithoutANameIsUnreachable() {
+        github.respond("POST", "/graphql", 200, Map.of(),
+                "{\"data\": {\"organization\": {\"projectV2\": {\"field\": {\"options\": [{\"name\": \"Todo\"}, {}]}}}}}");
+
+        assertThat(client.boardColumns(BOARD)).isEqualTo(failed(Failure.UNREACHABLE));
+    }
+
+    @Test
+    void aRejectedTokenFailsTheBoardLikeAnyOtherCall() {
+        github.respond("POST", "/graphql", 401, Map.of(), "{}");
+
+        assertThat(client.boardColumns(BOARD)).isEqualTo(failed(Failure.UNAUTHORISED));
+    }
+
     private static String without(String fixture, String field) {
         String key = field.substring(0, field.indexOf(':'));
         String whole = GitHubStub.fixture(fixture);

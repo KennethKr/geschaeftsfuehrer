@@ -120,6 +120,26 @@ public class RestGitHubClient implements GitHubClient {
                 null, 200, new ParameterizedTypeReference<List<FiledJson>>() {}, FiledJson::toFiled);
     }
 
+    /** Boards are only reachable through GitHub's GraphQL API. */
+    @Override
+    public GitHubResult<List<String>> boardColumns(BoardRef board) {
+        String owner = board.organisation() ? "organization" : "user";
+        String query = "query($owner: String!, $number: Int!) { " + owner + "(login: $owner) {"
+                + " projectV2(number: $number) { field(name: \"Status\") {"
+                + " ... on ProjectV2SingleSelectField { options { name } } } } } }";
+        Map<String, Object> body = Map.of("query", query,
+                "variables", Map.of("owner", board.owner(), "number", board.number()));
+        GitHubResult<Optional<List<String>>> columns = call(HttpMethod.POST, "/graphql", body, 200,
+                new ParameterizedTypeReference<BoardJson>() {}, BoardJson::columns);
+        return switch (columns) {
+            // GraphQL answers 200 even when the board is missing or the token may not see it.
+            case GitHubResult.Ok<Optional<List<String>>> ok -> ok.value()
+                    .<GitHubResult<List<String>>>map(GitHubResult.Ok::new)
+                    .orElseGet(() -> failed(Failure.NOT_FOUND));
+            case GitHubResult.Failed<Optional<List<String>>> failed -> failed(failed.failure());
+        };
+    }
+
     private static String repoPath(RepoRef ref) {
         return "/repos/" + ref.owner() + "/" + ref.name();
     }
@@ -227,6 +247,39 @@ public class RestGitHubClient implements GitHubClient {
         /** The first one's URL, if there is a first; empty when one lacks its URL. */
         static Optional<Optional<String>> firstUrl(List<CreatedJson> found) {
             return found.isEmpty() ? Optional.of(Optional.empty()) : found.get(0).url().map(Optional::of);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record BoardJson(Data data) {
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        private record Data(Owner organization, Owner user) {}
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        private record Owner(@JsonProperty("projectV2") Board board) {}
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        private record Board(Field field) {}
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        private record Field(List<Option> options) {}
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        private record Option(String name) {}
+
+        /** Empty inside when GitHub shows no such board; empty outside when an option has no name. */
+        Optional<Optional<List<String>>> columns() {
+            Owner owner = data == null ? null : data.organization() != null ? data.organization() : data.user();
+            if (owner == null || owner.board() == null) {
+                return Optional.of(Optional.empty());
+            }
+            Field status = owner.board().field();
+            if (status == null || status.options() == null) {
+                return Optional.of(Optional.of(List.of()));
+            }
+            List<String> names = status.options().stream().map(Option::name).toList();
+            return names.contains(null) ? Optional.empty() : Optional.of(Optional.of(names));
         }
     }
 
