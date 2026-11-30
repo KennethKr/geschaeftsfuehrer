@@ -40,6 +40,8 @@ class BoardWatcher {
     static final String COMMENTED = "commented";
     static final String MOVED = "moved";
     static final String ALL = "all";
+    /** The reaction a comment gets when it has woken an agent. */
+    static final String NOTICED = "eyes";
 
     private final BoardStore board;
     private final AgentStore agents;
@@ -171,23 +173,29 @@ class BoardWatcher {
             board.outcome(event.get(), "Ignored: " + comment.author() + " cannot push to the repo.");
         } else {
             board.touchedByAPerson(repo.id(), comment.issueNumber());
-            wakeIfDue(event.get(), agent, repo, comment.issueNumber(), comment.createdAt(), now);
+            if (wakeIfDue(event.get(), agent, repo, comment.issueNumber(), comment.createdAt(), now)) {
+                // So its author can see on GitHub that an answer is on its way. Nothing depends on it.
+                identity.clientFor(project).reactToComment(repo.ref(), comment.id(), NOTICED);
+            }
         }
     }
 
-    /** Wakes the agent for something a person did, unless it is too old or from before the agent was watching. */
-    private void wakeIfDue(long event, Agent agent, Repo repo, int issueNumber, String happenedAt, Instant now) {
+    /** Wakes the agent for something a person did, and answers whether it did: not when it is too old or from before the agent was watching. */
+    private boolean wakeIfDue(long event, Agent agent, Repo repo, int issueNumber, String happenedAt, Instant now) {
         Instant happened = Instant.parse(happenedAt);
         if (happened.isBefore(now.minus(maxAge))) {
             board.outcome(event, "Too old to act on.");
+            return false;
         } else if (happened.isBefore(Instant.parse(agent.lastDueAt()))) {
             board.outcome(event, "Ignored: happened before " + agent.name() + " started watching.");
+            return false;
         } else if (agent.eager()) {
             board.wakeNow(event, agent, repo.id(), issueNumber, now);
         } else {
             board.wake(repo.id(), issueNumber, agent.id(), event, now.plus(quiet));
             board.outcome(event, "Waiting for a quiet moment, then " + agent.name() + " starts.");
         }
+        return true;
     }
 
     /** Starts the agents whose wait is over, as far as there is room. */

@@ -71,9 +71,10 @@ public class RunService {
      * What a run on an issue starts from.
      *
      * @param fresh        the prompt for an agent that knows nothing yet
-     * @param conversation the conversation this run takes part in, or null for an agent that does not remember
+     * @param conversation  the conversation this run takes part in, or null for an agent that does not remember
+     * @param latestComment the newest comment on the issue that is not Shiftlead's own; 0 when there is none
      */
-    private record Prepared(Checkout checkout, String fresh, Talk conversation) {}
+    private record Prepared(Checkout checkout, String fresh, Talk conversation, long latestComment) {}
 
     /**
      * A remembering agent's conversation on the issue, as this run found it.
@@ -155,7 +156,7 @@ public class RunService {
                 result = attempt.outcome().text().isBlank()
                         ? "The agent finished without a closing message."
                         : attempt.outcome().text().strip();
-                deliver(runId, request, prepared.checkout(), result);
+                deliver(runId, request, prepared, result);
             }
         } catch (RunFailed | GitFailed | SandboxFailed e) {
             status = RunStatus.FAILED;
@@ -291,6 +292,7 @@ public class RunService {
         String prompt;
         String fresh;
         Talk talk = null;
+        long latestComment = 0;
         switch (request.target()) {
             case Target.OnIssue onIssue -> {
                 Issue issue = onIssue.issue();
@@ -302,6 +304,8 @@ public class RunService {
                 checkout = checkOut(runId, request, repo.defaultBranch(), "shiftlead/issue-" + issue.number());
                 fresh = RunPrompt.forIssue(request.skillName(), request.repo(), workspace(checkout),
                         request.starter().extraInstructions(), issue, comments, boundary);
+                latestComment = comments.stream().filter(comment -> !comment.body().contains(COMMENT_MARKER_START))
+                        .mapToLong(IssueComment::id).reduce(0, (earlier, later) -> later);
                 prompt = fresh;
                 if (request.starter().remembers()) {
                     String issueText = Integer.toHexString((issue.title() + "\n" + issue.body()).hashCode());
@@ -338,7 +342,7 @@ public class RunService {
         sandbox.ensureImage(request.image(), entry -> log.append(runId, entry));
         sandbox.ensureNetwork(entry -> log.append(runId, entry));
         log.append(runId, "Starting the agent in " + request.image() + "…");
-        return new Prepared(checkout, fresh, talk);
+        return new Prepared(checkout, fresh, talk, latestComment);
     }
 
     private Checkout checkOut(long runId, RunRequest request, String baseBranch, String branch) throws GitFailed {
@@ -367,16 +371,22 @@ public class RunService {
      * Sends a successful run's work to GitHub: its commits as a pull request, its closing message
      * as a comment on the issue it ran on, and the issues it wants raised.
      */
-    private void deliver(long runId, RunRequest request, Checkout checkout, String result)
+    private void deliver(long runId, RunRequest request, Prepared prepared, String result)
             throws RunFailed, GitFailed {
+        Checkout checkout = prepared.checkout();
         String marker = COMMENT_MARKER.formatted(runId);
         String pullRequest = pullRequest(runId, request, checkout, result);
         String comment = null;
         if (request.target() instanceof Target.OnIssue onIssue) {
-            comment = answer(request.access().github().createComment(request.repo(), onIssue.issue().number(), result
-                            + (pullRequest == null ? "" : "\n\nPull request: " + pullRequest) + "\n\n" + marker),
-                    "Could not comment on the issue");
-            log.append(runId, "Commented: " + comment);
+            Closing closing = Closing.of(result);
+            closing.reaction().ifPresent(reaction ->
+                    react(runId, request, onIssue.issue().number(), prepared.latestComment(), reaction));
+            String words = closing.comment().orElse("") + (pullRequest == null ? "" : "\n\nPull request: " + pullRequest);
+            if (!words.isBlank()) {
+                comment = answer(request.access().github().createComment(request.repo(), onIssue.issue().number(),
+                                words.strip() + "\n\n" + marker), "Could not comment on the issue");
+                log.append(runId, "Commented: " + comment);
+            }
         }
         store.delivered(runId, comment, pullRequest);
 
@@ -389,6 +399,18 @@ public class RunService {
             store.filed(runId, draft.title(), url);
             log.append(runId, "Raised: " + url);
         }
+    }
+
+    /** Puts the agent's reaction on the comment it answers, or on the issue when there is none. It is a courtesy: failing is not the run's failure. */
+    private void react(long runId, RunRequest request, int issue, long latestComment, String reaction) {
+        GitHubResult<Long> reacted = latestComment == 0
+                ? request.access().github().reactToIssue(request.repo(), issue, reaction)
+                : request.access().github().reactToComment(request.repo(), latestComment, reaction);
+        log.append(runId, switch (reacted) {
+            case GitHubResult.Ok<Long> ok -> "Reacted with " + reaction + " to the "
+                    + (latestComment == 0 ? "issue." : "latest comment.");
+            case GitHubResult.Failed<Long> failed -> "Could not react with " + reaction + ". " + failed.failure().message();
+        });
     }
 
     /** Pushes this run's commits, if any, and answers the pull request they are in. */

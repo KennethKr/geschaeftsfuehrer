@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -46,21 +47,38 @@ public class GitWorkspace {
     }
 
     private final String gitUrl;
+    private final Path repos;
+    /** One per kept copy, so two runs on a repo do not fetch into it at once. */
+    private final Map<Path, Object> locks = new ConcurrentHashMap<>();
 
-    public GitWorkspace(@Value("${shiftlead.github.git-url}") String gitUrl) {
+    public GitWorkspace(@Value("${shiftlead.github.git-url}") String gitUrl,
+            @Value("${shiftlead.data-dir}") Path dataDir) {
         this.gitUrl = gitUrl;
+        this.repos = dataDir.toAbsolutePath().normalize().resolve("repos");
     }
 
     /**
      * Clones the repo into {@code runDir/repo} on {@code branch}: continuing it if an earlier run
      * pushed it, otherwise starting it from {@code baseBranch}.
+     *
+     * <p>Fetching a whole repo from GitHub for every run is slow, so the daemon keeps a bare copy
+     * of each repo, brings it up to date, and clones from that. The copy is the daemon's own: the
+     * agent's clone shares no files with it, so nothing an agent does can reach a later run.
      */
     public Checkout checkOut(TokenSource tokens, RepoRef repo, String baseBranch, String branch, Path runDir)
             throws GitFailed {
         Path clone = runDir.resolve("repo");
-        boolean continued = remoteHas(tokens, repo, branch);
-        git("clone", authentication(tokens.token()), null,
-                "clone", "--quiet", "--branch", continued ? branch : baseBranch, url(repo), clone.toString());
+        Path kept = kept(repo);
+        boolean continued;
+        synchronized (locks.computeIfAbsent(kept, copy -> new Object())) {
+            refresh(tokens, repo, kept);
+            continued = run("rev-parse", Map.of(), null,
+                    "--git-dir=" + kept, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch).ok();
+            git("clone", Map.of(), null, "clone", "--quiet", "--no-hardlinks",
+                    "--branch", continued ? branch : baseBranch, kept.toString(), clone.toString());
+        }
+        // The clone should know GitHub as its origin, as it always has, not a folder on this machine.
+        git("remote", Map.of(), clone, "remote", "set-url", "origin", url(repo));
         if (!continued) {
             git("checkout", Map.of(), clone, "checkout", "--quiet", "-b", branch);
         }
@@ -68,13 +86,27 @@ public class GitWorkspace {
         return new Checkout(clone, runDir.resolve("outbox.git"), branch, baseBranch, base, continued);
     }
 
-    private boolean remoteHas(TokenSource tokens, RepoRef repo, String branch) throws GitFailed {
-        Processes.Finished listed = run("ls-remote", authentication(tokens.token()), null,
-                "ls-remote", "--exit-code", "--heads", url(repo), "refs/heads/" + branch);
-        if (listed.exitCode() != 0 && listed.exitCode() != 2) { // 2: the remote answered, and has no such branch
-            throw new GitFailed("git ls-remote failed: " + listed.output().strip());
+    private Path kept(RepoRef repo) throws GitFailed {
+        Path kept = repos.resolve(repo.owner()).resolve(repo.name() + ".git").normalize();
+        if (!kept.startsWith(repos)) {
+            throw new GitFailed("git clone failed: " + repo.owner() + "/" + repo.name() + " is not a repo's name.");
         }
-        return listed.ok();
+        return kept;
+    }
+
+    /** Makes the kept copy hold exactly the branches GitHub has now. A copy that is broken is started again. */
+    private void refresh(TokenSource tokens, RepoRef repo, Path kept) throws GitFailed {
+        String copy = "--git-dir=" + kept;
+        if (!run("rev-parse", Map.of(), null, copy, "rev-parse", "--git-dir").ok()) {
+            try {
+                Folders.delete(kept);
+            } catch (IOException e) {
+                throw new GitFailed("git clone failed: could not clear " + kept + ": " + e.getMessage());
+            }
+            git("init", Map.of(), null, "init", "--quiet", "--bare", kept.toString());
+        }
+        git("fetch", authentication(tokens.token()), null,
+                copy, "fetch", "--quiet", "--prune", "--no-tags", url(repo), "+refs/heads/*:refs/heads/*");
     }
 
     /** Takes the agent's commits out of its clone. Answers how many there are. */

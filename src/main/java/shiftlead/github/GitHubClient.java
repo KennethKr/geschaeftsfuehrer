@@ -19,6 +19,12 @@ public interface GitHubClient {
     /** Posts a comment and answers with its URL. */
     GitHubResult<String> createComment(RepoRef ref, int number, String body);
 
+    /** Puts a reaction such as {@code eyes} or {@code +1} on a comment. Answers the reaction's id. */
+    GitHubResult<Long> reactToComment(RepoRef ref, long commentId, String content);
+
+    /** Puts a reaction on the issue itself. Answers the reaction's id. */
+    GitHubResult<Long> reactToIssue(RepoRef ref, int number, String content);
+
     /** Opens a pull request and answers with its URL. */
     GitHubResult<String> createPullRequest(RepoRef ref, PullRequestDraft draft);
 

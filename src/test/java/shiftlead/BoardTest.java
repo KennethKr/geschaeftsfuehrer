@@ -165,6 +165,106 @@ class BoardTest extends AppTestBase {
         assertThat(jdbc.sql("select eager from agent where name = 'Sweep'").query(Integer.class).single()).isZero();
     }
 
+    // --- Showing that a comment was noticed ---
+
+    @Test
+    void aCommentThatWakesAnAgentGetsEyesSoItsAuthorKnowsItWasSeen() {
+        place(42, "Ready", t0.minusHours(1));
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+
+        comment(9001, 42, "octocat", "OWNER", "Yes, do it that way.", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        clock.tick(t0.plusMinutes(1).plusSeconds(10));
+
+        assertThat(GITHUB.requests().stream().filter(request -> request.path().endsWith("/reactions")).toList())
+                .containsExactly(new GitHubStub.Request("POST", REPO + "/issues/comments/9001/reactions",
+                        "Bearer " + TOKEN, "{\"content\":\"eyes\"}"));
+    }
+
+    @Test
+    void commentsThatWakeNobodyGetNoEyes() {
+        place(42, "Ready", t0.minusHours(1));
+        place(43, "Backlog", t0.minusHours(1));
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+
+        comment(9001, 42, "drive-by", "NONE", "Please also do this.", t0.plusSeconds(30));
+        comment(9002, 42, "octocat", "OWNER", "Done. <!-- shiftlead:run:1 -->", t0.plusSeconds(31));
+        comment(9003, 43, "octocat", "OWNER", "Nobody works on this column.", t0.plusSeconds(32));
+        comment(9004, 42, "octocat", "OWNER", "Older than a week.", t0.minusDays(8));
+        clock.tick(t0.plusMinutes(1));
+
+        assertThat(GITHUB.requests()).noneMatch(request -> request.path().endsWith("/reactions"));
+    }
+
+    // --- Answering with a reaction ---
+
+    @Test
+    void anAgentCanAnswerWithOnlyAReactionAndThenNothingIsCommented() throws Exception {
+        answeringAComment("Status: done\\nReact: +1", 201);
+
+        assertThat(reactions()).containsExactly(REPO + "/issues/comments/9001/reactions {\"content\":\"eyes\"}",
+                REPO + "/issues/comments/9001/reactions {\"content\":\"+1\"}");
+        assertThat(GITHUB.requests()).noneMatch(request -> request.method().equals("POST")
+                && request.path().equals(REPO + "/issues/42/comments"));
+        assertThat(jdbc.sql("select status || '|' || coalesce(comment_url, 'none') from run").query(String.class).single())
+                .isEqualTo("succeeded|none");
+        assertThat(get("/runs/" + jdbc.sql("select id from run").query(Long.class).single()).body())
+                .contains("Reacted with +1 to the latest comment.");
+    }
+
+    @Test
+    void aReactionWithWordsIsBothAndTheCommentLeavesTheReactionLineOut() throws Exception {
+        answeringAComment("React: rocket\\nRenamed the button.", 201);
+
+        assertThat(reactions()).contains(REPO + "/issues/comments/9001/reactions {\"content\":\"rocket\"}");
+        assertThat(GITHUB.requests().stream().filter(request -> request.method().equals("POST")
+                && request.path().equals(REPO + "/issues/42/comments")).map(GitHubStub.Request::body).toList())
+                .singleElement().asString().contains("Renamed the button.").doesNotContain("React:");
+    }
+
+    @Test
+    void aReactionGoesOnTheLatestCommentThatIsNotShiftleadsOwn() throws Exception {
+        place(42, "Ready", t0.minusHours(1));
+        eagerAgentOn("Developer", "Ready");
+        endingWith("React: +1");
+        GITHUB.respond("POST", REPO + "/issues/comments/9002/reactions", 201, Map.of(), "{\"id\": 1}");
+        clock.tick(t0);
+        comment(9001, 42, "octocat", "OWNER", "First.", t0.plusSeconds(10));
+        comment(9002, 42, "octocat", "OWNER", "Second.", t0.plusSeconds(20));
+        comment(9003, 42, "octocat", "OWNER", "Mine. <!-- shiftlead:run:1 -->", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        awaitRuns();
+
+        assertThat(reactions()).contains(REPO + "/issues/comments/9002/reactions {\"content\":\"+1\"}")
+                .noneMatch(reaction -> reaction.contains("9003") || reaction.endsWith("9001/reactions {\"content\":\"+1\"}"));
+    }
+
+    @Test
+    void withNoCommentToReactToTheReactionGoesOnTheIssue() throws Exception {
+        eagerAgentOn("Developer", "Ready");
+        endingWith("React: hooray");
+        GITHUB.respond("POST", REPO + "/issues/42/reactions", 201, Map.of(), "{\"id\": 1}");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        awaitRuns();
+
+        assertThat(reactions()).containsExactly(REPO + "/issues/42/reactions {\"content\":\"hooray\"}");
+        assertThat(get("/runs/" + jdbc.sql("select id from run").query(Long.class).single()).body())
+                .contains("Reacted with hooray to the issue.");
+    }
+
+    @Test
+    void aReactionGitHubRefusesIsSaidInTheLogAndTheRunStillSucceeds() throws Exception {
+        answeringAComment("React: +1", 403);
+
+        assertThat(jdbc.sql("select status from run").query(String.class).single()).isEqualTo("succeeded");
+        assertThat(get("/runs/" + jdbc.sql("select id from run").query(Long.class).single()).body())
+                .contains("Could not react with +1.");
+    }
+
     // --- Agents that remember ---
 
     @Test
@@ -1195,6 +1295,24 @@ class BoardTest extends AppTestBase {
     private String sessionDirectory() {
         return DATA_DIR.resolve("sessions").resolve(jdbc.sql("select id from session").query(Long.class).single().toString())
                 .toAbsolutePath().toString();
+    }
+
+    /** An agent that does not wait is woken by a comment on issue 42 and ends with this closing message. */
+    private void answeringAComment(String result, int reactionAnswer) throws InterruptedException {
+        place(42, "Ready", t0.minusHours(1));
+        eagerAgentOn("Developer", "Ready");
+        endingWith(result);
+        GITHUB.respond("POST", REPO + "/issues/comments/9001/reactions", reactionAnswer, Map.of(), "{\"id\": 1}");
+        clock.tick(t0);
+        comment(9001, 42, "octocat", "OWNER", "Rename the button to Save.", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        awaitRuns();
+    }
+
+    /** Every reaction Shiftlead asked GitHub for, as "path body", in order. */
+    private List<String> reactions() {
+        return GITHUB.requests().stream().filter(request -> request.path().endsWith("/reactions"))
+                .map(request -> request.path() + " " + request.body()).toList();
     }
 
     private long agentId(String name) {

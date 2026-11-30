@@ -106,6 +106,21 @@ public class RestGitHubClient implements GitHubClient {
     }
 
     @Override
+    public GitHubResult<Long> reactToComment(RepoRef ref, long commentId, String content) {
+        return react(ref, "/issues/comments/" + commentId, content);
+    }
+
+    @Override
+    public GitHubResult<Long> reactToIssue(RepoRef ref, int number, String content) {
+        return react(ref, "/issues/" + number, content);
+    }
+
+    private GitHubResult<Long> react(RepoRef ref, String to, String content) {
+        return call(ref.owner(), HttpMethod.POST, repoPath(ref) + to + "/reactions", Map.of("content", content), 201,
+                new ParameterizedTypeReference<ReactionJson>() {}, json -> Optional.ofNullable(json.id()));
+    }
+
+    @Override
     public GitHubResult<String> createPullRequest(RepoRef ref, PullRequestDraft draft) {
         Map<String, String> body = Map.of(
                 "title", draft.title(), "head", draft.head(), "base", draft.base(), "body", draft.body());
@@ -361,7 +376,7 @@ public class RestGitHubClient implements GitHubClient {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record CommentJson(UserJson user, @JsonProperty("author_association") String authorAssociation,
+    private record CommentJson(Long id, UserJson user, @JsonProperty("author_association") String authorAssociation,
             String body, @JsonProperty("created_at") String createdAt) {
 
         static Optional<List<IssueComment>> toComments(List<CommentJson> page) {
@@ -370,12 +385,15 @@ public class RestGitHubClient implements GitHubClient {
                 if (!present(json.user, json.authorAssociation, json.createdAt) || json.user.login() == null) {
                     return Optional.empty();
                 }
-                comments.add(new IssueComment(json.user.login(), json.authorAssociation,
+                comments.add(new IssueComment(json.id == null ? 0 : json.id, json.user.login(), json.authorAssociation,
                         Objects.requireNonNullElse(json.body, ""), json.createdAt));
             }
             return Optional.of(comments);
         }
     }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record ReactionJson(Long id) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record CreatedJson(@JsonProperty("html_url") String htmlUrl) {

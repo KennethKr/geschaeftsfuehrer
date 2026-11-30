@@ -28,13 +28,18 @@ class GitWorkspaceTest {
     Path remote;
     Path runDir;
     GitWorkspace git;
+    String url;
+    /** Where the daemon keeps its own copy of the repo between runs. */
+    Path kept;
 
     @BeforeEach
     void remoteWithOneCommit() throws Exception {
-        String url = TestGit.remote(temp.resolve("github"), "octocat", "Hello-World", "main");
+        String url0 = TestGit.remote(temp.resolve("github"), "octocat", "Hello-World", "main");
         remote = temp.resolve("github/octocat/Hello-World.git");
         runDir = Files.createDirectories(temp.resolve("run"));
-        git = new GitWorkspace(url);
+        url = url0;
+        kept = temp.resolve("data/repos/octocat/Hello-World.git");
+        git = new GitWorkspace(url, temp.resolve("data"));
     }
 
     @Test
@@ -173,11 +178,96 @@ class GitWorkspaceTest {
         assertThat(TestGit.git(remote, "log", "--format=%s", "-1", BRANCH)).isEqualTo("First run");
     }
 
+    // --- The kept copy ---
+
+    @Test
+    void aLaterCheckoutOnlyFetchesWhatIsNewIntoTheCopyTheDaemonKeeps() throws Exception {
+        git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
+        assertThat(kept).isDirectory();
+        Files.writeString(kept.resolve("still-here"), "");
+        pushToMain("news.txt", "Something new");
+
+        Checkout second = git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("second")));
+
+        assertThat(second.repo().resolve("news.txt")).exists();
+        assertThat(second.base()).isEqualTo(TestGit.git(remote, "rev-parse", "main"));
+        assertThat(kept.resolve("still-here")).exists();
+    }
+
+    @Test
+    void aKeptCopyThatIsBrokenIsThrownAwayAndFetchedAgain() throws Exception {
+        git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
+        Files.writeString(kept.resolve("HEAD"), "garbage\n");
+        Files.writeString(kept.resolve("still-here"), "");
+
+        Checkout second = git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("second")));
+
+        assertThat(Files.readString(second.repo().resolve("README.md"))).isEqualTo("# Hello-World\n");
+        assertThat(kept.resolve("still-here")).doesNotExist();
+    }
+
+    @Test
+    void theAgentsCloneSharesNoFilesWithTheKeptCopy() throws Exception {
+        Checkout checkout = git.checkOut(TOKEN, HELLO, "main", BRANCH, runDir);
+
+        try (var files = Files.walk(checkout.repo().resolve(".git/objects"))) {
+            assertThat(files.filter(Files::isRegularFile).toList()).isNotEmpty()
+                    .allSatisfy(file -> assertThat(Files.getAttribute(file, "unix:nlink")).isEqualTo(1));
+        }
+        assertThat(Files.readString(checkout.repo().resolve(".git/config"))).doesNotContain(kept.toString());
+        assertThat(checkout.repo().resolve(".git/objects/info/alternates")).doesNotExist();
+    }
+
+    @Test
+    void theCloneNamesGitHubAsItsOriginAndKnowsItsBranches() throws Exception {
+        Checkout checkout = git.checkOut(TOKEN, HELLO, "main", BRANCH, runDir);
+
+        assertThat(TestGit.git(checkout.repo(), "remote", "get-url", "origin")).isEqualTo(url + "/octocat/Hello-World.git");
+        assertThat(TestGit.git(checkout.repo(), "rev-parse", "origin/main")).isEqualTo(checkout.base());
+    }
+
+    @Test
+    void aBranchDeletedOnGitHubIsNotContinuedFromTheKeptCopy() throws Exception {
+        Checkout first = git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
+        Files.writeString(first.repo().resolve("fix.txt"), "fixed\n");
+        TestGit.commit(first.repo(), "Fix the greeting");
+        git.collect(first);
+        git.push(TOKEN, HELLO, first);
+        assertThat(git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("second"))).continued()).isTrue();
+        TestGit.deleteBranches(remote, "shiftlead");
+
+        Checkout third = git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("third")));
+
+        assertThat(third.continued()).isFalse();
+        assertThat(third.repo().resolve("fix.txt")).doesNotExist();
+    }
+
+    @Test
+    void twoReposWithTheSameNameUnderDifferentOwnersKeepSeparateCopies() throws Exception {
+        TestGit.git(temp, "clone", "--quiet", "--bare", remote.toString(),
+                Files.createDirectories(temp.resolve("github/other")).resolve("Hello-World.git").toString());
+
+        git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
+        git.checkOut(TOKEN, new RepoRef("other", "Hello-World"), "main", BRANCH, Files.createDirectories(temp.resolve("second")));
+
+        assertThat(kept).isDirectory();
+        assertThat(temp.resolve("data/repos/other/Hello-World.git")).isDirectory();
+    }
+
+    /** Someone else pushes a commit to the default branch on GitHub. */
+    private void pushToMain(String file, String message) throws Exception {
+        Path work = temp.resolve("someone-else");
+        TestGit.git(temp, "clone", "--quiet", remote.toString(), work.toString());
+        Files.writeString(work.resolve(file), "new\n");
+        TestGit.commit(work, message);
+        TestGit.git(work, "push", "--quiet", "origin", "main");
+    }
+
     @Test
     void aRepoThatCannotBeClonedFailsWithGitsOwnWords() {
         assertThatThrownBy(() -> git.checkOut(TOKEN, new RepoRef("octocat", "missing"), "main", BRANCH, runDir))
                 .isInstanceOf(GitFailed.class)
-                .hasMessageStartingWith("git ls-remote failed:")
+                .hasMessageStartingWith("git fetch failed:")
                 .hasMessageContaining("missing");
     }
 
