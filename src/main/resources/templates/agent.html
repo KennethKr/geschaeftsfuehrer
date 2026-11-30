@@ -67,6 +67,15 @@
                 </select>
             </label>
             <p class="problem" th:if="${problems['boardColumn']}" th:text="${problems['boardColumn']}">problem</p>
+            <label>Before it starts
+                <select name="eager">
+                    <option value="false">Wait until the issue has been quiet for two minutes</option>
+                    <option value="true" th:selected="${form.eager()}">Don't wait</option>
+                </select>
+            </label>
+            <p class="hint">Waiting turns several comments in a row into one run. Not waiting suits a skill that
+                talks with you a question at a time: it answers within about a minute, and a second comment
+                sent straight after the first costs one more run.</p>
 
             <th:block th:if="${columns != null and columns.problem() == null}">
                 <p>When it is done, move the issue:</p>

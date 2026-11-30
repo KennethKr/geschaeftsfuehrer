@@ -30,6 +30,7 @@ public final class GitHubStub implements AutoCloseable {
     private final Map<String, Response> responses = new ConcurrentHashMap<>();
     private final Map<String, Response> byBody = new ConcurrentHashMap<>();
     private final List<Request> requests = new CopyOnWriteArrayList<>();
+    private final java.util.concurrent.atomic.AtomicInteger unchanged = new java.util.concurrent.atomic.AtomicInteger();
 
     public GitHubStub() {
         try {
@@ -50,6 +51,14 @@ public final class GitHubStub implements AutoCloseable {
             if (response == null) response = responses.getOrDefault(method + " " + uri,
                     responses.getOrDefault(method + " " + exchange.getRequestURI().getPath(),
                             new Response(404, Map.of(), "{\"message\":\"Not Found\"}")));
+            // Like GitHub: a question that names the tag of the current answer gets "not modified" and no body.
+            String tag = response.headers().get("ETag");
+            if (response.status() == 200 && tag != null && tag.equals(exchange.getRequestHeaders().getFirst("If-None-Match"))) {
+                unchanged.incrementAndGet();
+                exchange.sendResponseHeaders(304, -1);
+                exchange.close();
+                return;
+            }
             Response answer = response;
             answer.headers().forEach(exchange.getResponseHeaders()::add);
             exchange.getResponseHeaders().add("Content-Type", "application/json; charset=utf-8");
@@ -83,6 +92,11 @@ public final class GitHubStub implements AutoCloseable {
 
     public GitHubStub respondWithFixture(String path, String fixture) {
         return respond(path, 200, Map.of(), fixture(fixture));
+    }
+
+    /** How many questions were answered "not modified". */
+    public int unchanged() {
+        return unchanged.get();
     }
 
     public List<Request> requests() {

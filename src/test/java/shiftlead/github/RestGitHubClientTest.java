@@ -410,7 +410,8 @@ class RestGitHubClientTest {
                 .contains("projectV2(number: $number)")
                 .contains("field(name: \\\"Status\\\")")
                 .contains("\"owner\":\"acme\"")
-                .contains("\"number\":7");
+                .contains("\"number\":7")
+                .doesNotContain("items(");
     }
 
     @Test
@@ -573,6 +574,61 @@ class RestGitHubClientTest {
                 new RepoComment(9002, 43, "drive-by", "NONE", "", "2026-11-30T08:01:00Z"))));
         assertThat(github.requests()).containsExactly(GitHubStub.Request.get(REPO
                 + "/issues/comments?since=2026-11-30T07:00:00Z&sort=created&direction=asc&per_page=100&page=1", AUTH));
+    }
+
+    @Test
+    void commentsThatHaveNotChangedAreAnsweredFromMemoryWithoutCostingARequest() {
+        github.respond(REPO + "/issues/comments", 200, Map.of("ETag", "\"v1\""), repoComments(1, 2));
+
+        GitHubResult<List<RepoComment>> first = client.commentsSince(HELLO, "s");
+        GitHubResult<List<RepoComment>> again = ((RestGitHubClient) client).as(owner -> Optional.of("other-token"))
+                .commentsSince(HELLO, "s");
+
+        assertThat(((Ok<List<RepoComment>>) first).value()).hasSize(2);
+        assertThat(again).isEqualTo(first);
+        assertThat(github.unchanged()).isEqualTo(1);
+    }
+
+    @Test
+    void changedCommentsReplaceWhatWasRemembered() {
+        github.respond(REPO + "/issues/comments", 200, Map.of("ETag", "\"v1\""), repoComments(1, 2));
+        client.commentsSince(HELLO, "s");
+        github.respond(REPO + "/issues/comments", 200, Map.of("ETag", "\"v2\""), repoComments(1, 3));
+
+        assertThat(((Ok<List<RepoComment>>) client.commentsSince(HELLO, "s")).value()).hasSize(3);
+        assertThat(((Ok<List<RepoComment>>) client.commentsSince(HELLO, "s")).value()).hasSize(3);
+        assertThat(github.unchanged()).isEqualTo(1);
+    }
+
+    @Test
+    void whatIsRememberedIsOnlyUsedForTheSameQuestion() {
+        github.respond(REPO + "/issues/comments", 200, Map.of("ETag", "\"v1\""), repoComments(1, 2));
+        client.commentsSince(HELLO, "s");
+
+        client.commentsSince(HELLO, "later");
+
+        assertThat(github.unchanged()).isZero();
+    }
+
+    @Test
+    void anAnswerWithoutATagIsNotRemembered() {
+        github.respond(REPO + "/issues/comments", 200, Map.of(), repoComments(1, 2));
+        client.commentsSince(HELLO, "s");
+
+        assertThat(((Ok<List<RepoComment>>) client.commentsSince(HELLO, "s")).value()).hasSize(2);
+        assertThat(github.unchanged()).isZero();
+    }
+
+    @Test
+    void aFailureIsNotRememberedAndDoesNotForgetTheLastGoodAnswer() {
+        github.respond(REPO + "/issues/comments", 200, Map.of("ETag", "\"v1\""), repoComments(1, 2));
+        client.commentsSince(HELLO, "s");
+        github.respond(REPO + "/issues/comments", 502, Map.of("ETag", "\"bad\""), "{}");
+        assertThat(client.commentsSince(HELLO, "s")).isEqualTo(failed(Failure.UNREACHABLE));
+        github.respond(REPO + "/issues/comments", 200, Map.of("ETag", "\"v1\""), repoComments(1, 2));
+
+        assertThat(((Ok<List<RepoComment>>) client.commentsSince(HELLO, "s")).value()).hasSize(2);
+        assertThat(github.unchanged()).isEqualTo(1);
     }
 
     @Test

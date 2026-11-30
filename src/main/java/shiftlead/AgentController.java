@@ -161,7 +161,7 @@ class AgentController {
         }
         return new AgentForm(one(typed, "name"), id(typed.getFirst("skill")), one(typed, "instructions"),
                 one(typed, "model"), one(typed, "kind"), id(typed.getFirst("repo")), one(typed, "branch"),
-                one(typed, "cron"), one(typed, "boardColumn"), rules);
+                one(typed, "cron"), one(typed, "boardColumn"), Boolean.parseBoolean(one(typed, "eager")), rules);
     }
 
     private static String one(MultiValueMap<String, String> typed, String field) {

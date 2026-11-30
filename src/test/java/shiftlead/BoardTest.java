@@ -64,6 +64,107 @@ class BoardTest extends AppTestBase {
         GITHUB.requests().clear();
     }
 
+    // --- Agents that do not wait ---
+
+    @Test
+    void anAgentThatDoesNotWaitStartsOnTheLookThatSeesTheComment() throws Exception {
+        place(42, "Ready", t0.minusHours(1));
+        eagerAgentOn("Grill", "Ready");
+        clock.tick(t0);
+
+        comment(9001, 42, "octocat", "OWNER", "B", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        awaitRuns();
+
+        assertThat(count("run")).isEqualTo(1);
+        assertThat(get(project + "/activity").body()).contains("Grill started run").doesNotContain("quiet moment");
+    }
+
+    @Test
+    void anAgentThatDoesNotWaitStartsOnTheLookThatSeesTheMove() throws Exception {
+        eagerAgentOn("Grill", "Ready");
+        clock.tick(t0);
+
+        place(42, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        awaitRuns();
+
+        assertThat(count("run")).isEqualTo(1);
+    }
+
+    @Test
+    void betweenTheMinutesABoardWithAnAgentThatDoesNotWaitIsLookedAtAgain() throws Exception {
+        place(42, "Ready", t0.minusHours(1));
+        eagerAgentOn("Grill", "Ready");
+        clock.tick(t0);
+
+        comment(9001, 42, "octocat", "OWNER", "B", t0.plusSeconds(5));
+        clock.glance(t0.plusSeconds(10).toInstant());
+        awaitRuns();
+
+        assertThat(count("run")).isEqualTo(1);
+    }
+
+    @Test
+    void betweenTheMinutesABoardWhoseAgentsAllWaitIsLeftAlone() {
+        place(42, "Ready", t0.minusHours(1));
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        GITHUB.requests().clear();
+
+        clock.glance(t0.plusSeconds(10).toInstant());
+
+        assertThat(GITHUB.requests()).isEmpty();
+    }
+
+    @Test
+    void anAgentThatDoesNotWaitButIsSwitchedOffDoesNotHaveItsBoardLookedAtBetweenTheMinutes() {
+        eagerAgentOn("Grill", "Ready");
+        agentOn("Triage", "Backlog");
+        clock.tick(t0);
+        post("/agents/" + agentId("Grill") + "/enabled", "enabled", "false");
+        GITHUB.requests().clear();
+
+        clock.glance(t0.plusSeconds(10).toInstant());
+
+        assertThat(GITHUB.requests()).isEmpty();
+    }
+
+    @Test
+    void aGlanceStartsWhatIsDueEvenWhenNoBoardIsLookedAt() throws Exception {
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+
+        clock.glance(t0.plusMinutes(3).plusSeconds(10).toInstant());
+        awaitRuns();
+
+        assertThat(count("run")).isEqualTo(1);
+    }
+
+    @Test
+    void whetherAnAgentWaitsIsKeptShownAndCanBeChangedBack() {
+        eagerAgentOn("Grill", "Ready");
+        long id = agentId("Grill");
+
+        assertThat(get("/agents/" + id).body()).contains("<option value=\"true\" selected=\"selected\">");
+        assertThat(get(agents).body()).contains("issues in &quot;Ready&quot;, without waiting");
+
+        post("/agents/" + id, "name", "Grill", "skill", "" + skill, "kind", "state", "boardColumn", "Ready");
+
+        assertThat(get("/agents/" + id).body()).doesNotContain("<option value=\"true\" selected=\"selected\">");
+        assertThat(get(agents).body()).doesNotContain("without waiting");
+    }
+
+    @Test
+    void onlyAnAgentOnAColumnCanBeToldNotToWait() {
+        post(agents, "name", "Sweep", "skill", "" + skill, "kind", "schedule", "cron", "@daily", "eager", "true",
+                "repo", "" + jdbc.sql("select id from repo").query(Long.class).single());
+
+        assertThat(jdbc.sql("select eager from agent where name = 'Sweep'").query(Integer.class).single()).isZero();
+    }
+
     // --- Noticing ---
 
     @Test
@@ -791,6 +892,12 @@ class BoardTest extends AppTestBase {
 
     private void agentOn(String name, String column) {
         HttpResponse<String> created = post(agents, "name", name, "skill", "" + skill, "kind", "state", "boardColumn", column);
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
+    }
+
+    private void eagerAgentOn(String name, String column) {
+        HttpResponse<String> created = post(agents, "name", name, "skill", "" + skill, "kind", "state",
+                "boardColumn", column, "eager", "true");
         assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
     }
 

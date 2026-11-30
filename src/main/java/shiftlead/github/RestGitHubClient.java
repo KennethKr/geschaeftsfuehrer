@@ -41,14 +41,25 @@ public class RestGitHubClient implements GitHubClient {
     private final RestClient http;
     private final Credentials credentials;
 
-    private RestGitHubClient(RestClient http, Credentials credentials) {
+    /**
+     * The last answer to a question GitHub tags, so that asking again while nothing has changed
+     * costs no request against the rate limit. Shared by every copy of the client.
+     *
+     * @param path the exact question the answer was to
+     */
+    private record Remembered(String path, String tag, Object value) {}
+
+    private final Map<String, Remembered> remembered;
+
+    private RestGitHubClient(RestClient http, Credentials credentials, Map<String, Remembered> remembered) {
         this.http = http;
         this.credentials = credentials;
+        this.remembered = remembered;
     }
 
     /** The same client acting with other credentials: an app's, where a project has chosen one. */
     public GitHubClient as(Credentials other) {
-        return new RestGitHubClient(http, other);
+        return new RestGitHubClient(http, other, remembered);
     }
 
     @Autowired
@@ -66,6 +77,7 @@ public class RestGitHubClient implements GitHubClient {
                 .defaultHeader("X-GitHub-Api-Version", "2022-11-28")
                 .build();
         this.credentials = owner -> tokens.token();
+        this.remembered = new java.util.concurrent.ConcurrentHashMap<>();
     }
 
     @Override
@@ -174,9 +186,11 @@ public class RestGitHubClient implements GitHubClient {
 
     @Override
     public GitHubResult<List<RepoComment>> commentsSince(RepoRef ref, String since) {
+        // Asked every few seconds and nearly always unchanged, so the first page is remembered.
         return pages(page -> call(ref.owner(), HttpMethod.GET, repoPath(ref) + "/issues/comments?since=" + since
                         + "&sort=created&direction=asc&per_page=" + PAGE_SIZE + "&page=" + page, null,
-                200, new ParameterizedTypeReference<List<RepoCommentJson>>() {}, RepoCommentJson::toComments));
+                200, new ParameterizedTypeReference<List<RepoCommentJson>>() {}, RepoCommentJson::toComments,
+                page == 1 ? "comments " + repoPath(ref) : null));
     }
 
     /** Reads a REST list page by page until a page comes back short, or the page limit is reached. */
@@ -241,6 +255,13 @@ public class RestGitHubClient implements GitHubClient {
      */
     private <J, T> GitHubResult<T> call(String owner, HttpMethod method, String path, Object body, int expected,
             ParameterizedTypeReference<J> json, Function<J, Optional<T>> convert) {
+        return call(owner, method, path, body, expected, json, convert, null);
+    }
+
+    /** @param memory what to remember the answer under, or null for a question that is not asked over and over */
+    @SuppressWarnings("unchecked") // what is remembered under a name is always an answer to the same kind of question
+    private <J, T> GitHubResult<T> call(String owner, HttpMethod method, String path, Object body, int expected,
+            ParameterizedTypeReference<J> json, Function<J, Optional<T>> convert, String memory) {
         Optional<String> token = credentials.token(owner);
         if (token.isEmpty()) {
             return failed(Failure.NO_TOKEN);
@@ -251,10 +272,34 @@ public class RestGitHubClient implements GitHubClient {
             if (body != null) {
                 request.contentType(MediaType.APPLICATION_JSON).body(body);
             }
-            return request.exchange((sent, response) -> result(response, expected, json, convert));
+            Remembered known = known(memory, path);
+            if (known != null) {
+                request.header(HttpHeaders.IF_NONE_MATCH, known.tag());
+            }
+            return request.exchange((sent, response) -> {
+                if (known != null && response.getStatusCode().value() == 304) {
+                    return new GitHubResult.Ok<>((T) known.value());
+                }
+                return remember(memory, path, response.getHeaders().getETag(),
+                        result(response, expected, json, convert));
+            });
         } catch (RestClientException | HttpMessageConversionException e) {
             return failed(Failure.UNREACHABLE);
         }
+    }
+
+    /** The remembered answer to exactly this question, or null. */
+    private Remembered known(String memory, String path) {
+        Remembered known = memory == null ? null : remembered.get(memory);
+        return known != null && known.path().equals(path) ? known : null;
+    }
+
+    /** Keeps a good, tagged answer for the next time the question is asked. */
+    private <T> GitHubResult<T> remember(String memory, String path, String tag, GitHubResult<T> result) {
+        if (memory != null && tag != null && result instanceof GitHubResult.Ok<T> ok) {
+            remembered.put(memory, new Remembered(path, tag, ok.value()));
+        }
+        return result;
     }
 
     private static <J, T> GitHubResult<T> result(ConvertibleClientHttpResponse response, int expected,

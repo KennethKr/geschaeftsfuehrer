@@ -43,9 +43,18 @@ class BoardStore {
 
     /** Projects worth looking at: they have a board, and a switched-on agent on one of its columns. */
     List<Project> watched() {
+        return watched("");
+    }
+
+    /** The watched projects whose board is looked at between the minutes: an eager agent works on it. */
+    List<Project> watchedClosely() {
+        return watched(" and agent.eager = 1");
+    }
+
+    private List<Project> watched(String which) {
         return jdbc.sql("select id, name, board_url, identity from project where board_url is not null and exists"
                         + " (select 1 from agent where agent.project_id = project.id and agent.kind = 'state'"
-                        + " and agent.enabled = 1) order by id")
+                        + " and agent.enabled = 1" + which + ") order by id")
                 .query(Project.class).list();
     }
 

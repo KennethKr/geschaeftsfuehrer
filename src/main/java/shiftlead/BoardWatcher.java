@@ -74,6 +74,15 @@ class BoardWatcher {
         List<Project> watched = board.watched();
         // A project that is no longer watched has no problem worth reporting.
         problems.keySet().retainAll(watched.stream().map(Project::id).toList());
+        read(watched, now);
+    }
+
+    /** Between the full looks: only the boards an eager agent works on, so a person talking with one is not kept waiting. */
+    void glance(Instant now) {
+        read(board.watchedClosely(), now);
+    }
+
+    private void read(List<Project> watched, Instant now) {
         for (Project project : watched) {
             Optional<BoardRef> ref = BoardRef.parse(project.boardUrl());
             if (ref.isPresent()) {
@@ -173,6 +182,8 @@ class BoardWatcher {
             board.outcome(event, "Too old to act on.");
         } else if (happened.isBefore(Instant.parse(agent.lastDueAt()))) {
             board.outcome(event, "Ignored: happened before " + agent.name() + " started watching.");
+        } else if (agent.eager()) {
+            board.wakeNow(event, agent, repo.id(), issueNumber, now);
         } else {
             board.wake(repo.id(), issueNumber, agent.id(), event, now.plus(quiet));
             board.outcome(event, "Waiting for a quiet moment, then " + agent.name() + " starts.");

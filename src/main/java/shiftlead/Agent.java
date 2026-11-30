@@ -5,11 +5,12 @@ package shiftlead;
  * {@code branch} whenever {@code cron} comes round; a state agent works on the issues in
  * {@code boardColumn}. The fields of the other kind are null.
  *
+ * @param eager     on a column: starts on the look that sees something happen, without waiting for quiet
  * @param lastDueAt the latest scheduled moment already dealt with, as an ISO instant
  */
 record Agent(long id, long projectId, String name, long skillId, String skillName, String instructions, String model,
         String kind, Long repoId, String repo, String branch, String cron, String boardColumn, boolean enabled,
-        int failures, String disabledReason, String lastDueAt) {
+        int failures, String disabledReason, String lastDueAt, boolean eager) {
 
     static final String SCHEDULE = "schedule";
     static final String STATE = "state";
@@ -20,6 +21,7 @@ record Agent(long id, long projectId, String name, long skillId, String skillNam
 
     AgentForm form() {
         return new AgentForm(name, skillId, instructions, model == null ? "" : model, kind, repoId,
-                branch == null ? "" : branch, cron == null ? "" : cron, boardColumn == null ? "" : boardColumn);
+                branch == null ? "" : branch, cron == null ? "" : cron, boardColumn == null ? "" : boardColumn, eager,
+                java.util.List.of());
     }
 }

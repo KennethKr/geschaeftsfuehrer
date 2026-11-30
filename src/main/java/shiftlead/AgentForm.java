@@ -9,9 +9,13 @@ import java.util.regex.Pattern;
 
 import shiftlead.run.ModelName;
 
-/** An agent as a person typed it. Check {@link #problems} before trusting it. Empty strings mean "none". */
+/**
+ * An agent as a person typed it. Check {@link #problems} before trusting it. Empty strings mean "none".
+ *
+ * @param eager on a column: do not wait for the issue to go quiet
+ */
 record AgentForm(String name, Long skillId, String instructions, String model, String kind, Long repoId,
-        String branch, String cron, String boardColumn, List<Rule> rules) {
+        String branch, String cron, String boardColumn, boolean eager, List<Rule> rules) {
 
     static final AgentForm EMPTY = new AgentForm("", null, "", "", Agent.SCHEDULE, null, "", "", "");
 
@@ -58,11 +62,11 @@ record AgentForm(String name, Long skillId, String instructions, String model, S
 
     AgentForm(String name, Long skillId, String instructions, String model, String kind, Long repoId,
             String branch, String cron, String boardColumn) {
-        this(name, skillId, instructions, model, kind, repoId, branch, cron, boardColumn, List.of());
+        this(name, skillId, instructions, model, kind, repoId, branch, cron, boardColumn, false, List.of());
     }
 
     AgentForm withRules(Map<String, String> statusToColumn) {
-        return new AgentForm(name, skillId, instructions, model, kind, repoId, branch, cron, boardColumn,
+        return new AgentForm(name, skillId, instructions, model, kind, repoId, branch, cron, boardColumn, eager,
                 statusToColumn.entrySet().stream().map(rule -> new Rule(rule.getKey(), rule.getValue())).toList());
     }
 

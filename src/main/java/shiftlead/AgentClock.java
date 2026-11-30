@@ -66,6 +66,18 @@ class AgentClock {
         }
     }
 
+    /** Every few seconds, for the boards an eager agent works on. */
+    @Scheduled(fixedDelayString = "${shiftlead.agents.glance-every}")
+    void everyFewSeconds() {
+        if (ticking && !clock.instant().isBefore(readyAt)) {
+            glance(clock.instant());
+        }
+    }
+
+    synchronized void glance(Instant now) {
+        watcher.glance(now);
+    }
+
     /** Lines up every agent whose time has come by {@code now}, then starts as many as there is room for. */
     synchronized void tick(ZonedDateTime now) {
         watcher.look(now.toInstant());
