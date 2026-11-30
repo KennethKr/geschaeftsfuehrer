@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Runs · ' + ${project.name()} + ' · Shiftlead')}"></head>
+<body>
+<nav th:replace="~{layout :: nav('projects')}"></nav>
+<main>
+    <header th:replace="~{layout :: project(${project}, 'runs')}"></header>
+
+    <h2>Run a skill</h2>
+    <p class="empty" th:if="${skills.isEmpty()}">No skills yet. <a th:href="@{/skills/new}">Create one</a> to run it on an issue.</p>
+    <div class="card" th:unless="${skills.isEmpty()}">
+        <form method="post" th:action="@{/projects/{id}/runs(id=${project.id()})}">
+            <div class="fieldrow">
+                <label>Skill
+                    <select name="skill" required>
+                        <option th:each="skill : ${skills}" th:value="${skill.id()}" th:text="${skill.name()}">skill</option>
+                    </select>
+                </label>
+                <label>Issue <input name="issue" placeholder="GitHub issue URL" autocomplete="off"
+                                    th:value="${typedIssue}"></label>
+                <label>Model <input name="model" maxlength="100" autocomplete="off" list="models" style="width: 11rem"
+                                    placeholder="the skill's model" th:value="${typedModel}"></label>
+                <datalist id="models">
+                    <option value="opus"></option>
+                    <option value="sonnet"></option>
+                    <option value="haiku"></option>
+                </datalist>
+            </div>
+            <p class="hint">Leave the issue empty to run the skill as a job on a repo. A job raises issues for what it finds.</p>
+            <div class="fieldrow">
+                <label>Repo, for a job
+                    <select name="repo">
+                        <option th:each="repo : ${repos}" th:value="${repo.id()}" th:text="${repo.fullName()}">owner/name</option>
+                    </select>
+                </label>
+                <label>Branch <input name="branch" placeholder="default branch" autocomplete="off" style="width: 12rem"
+                                     th:value="${typedBranch}"></label>
+                <button class="primary">Run now</button>
+            </div>
+            <p class="problem" th:if="${runProblem}" th:text="${runProblem}">problem</p>
+        </form>
+    </div>
+
+    <h2>Runs</h2>
+    <p class="empty" th:if="${runs.isEmpty()}">No runs yet.</p>
+    <ul class="list" th:unless="${runs.isEmpty()}">
+        <th:block th:each="run : ${runs}"><li th:replace="~{layout :: run(${run})}"></li></th:block>
+    </ul>
+</main>
+</body>
+</html>

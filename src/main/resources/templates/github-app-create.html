@@ -2,7 +2,7 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head('Create a GitHub App · Shiftlead')}"></head>
 <body>
-<nav th:replace="~{layout :: nav}"></nav>
+<nav th:replace="~{layout :: nav('projects')}"></nav>
 <main>
     <h1>Create a GitHub App</h1>
     <p>GitHub will show a page with the app for <strong th:text="${owner}">organisation</strong> filled in.

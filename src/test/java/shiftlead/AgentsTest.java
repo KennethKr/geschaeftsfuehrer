@@ -509,8 +509,6 @@ class AgentsTest extends AppTestBase {
     shiftlead.run.RunStore runStore;
     @Autowired
     AgentStarter agentStarter;
-    @Autowired
-    BoardWatcher watcher;
 
     @Test
     void theClockHoldsOffJustAfterStartUpAndThenMakesUpForWhatWasMissed() throws Exception {
@@ -549,7 +547,7 @@ class AgentsTest extends AppTestBase {
         HttpResponse<String> connected = post(project + "/board", "board", " github.com/orgs/acme/projects/7/views/1 ");
 
         assertThat(connected.statusCode()).isEqualTo(200);
-        assertThat(connected.uri().getPath()).isEqualTo(project);
+        assertThat(connected.uri().getPath()).isEqualTo(project + "/settings");
         assertThat(connected.body()).contains("value=\"" + BOARD_URL + "\"");
         assertThat(GITHUB.requests()).anyMatch(request -> request.path().equals("/graphql")
                 && request.body().contains("\"owner\":\"acme\"") && request.body().contains("\"number\":7"));

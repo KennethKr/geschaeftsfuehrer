@@ -78,9 +78,14 @@ class RunController {
             model.addAttribute("typedIssue", issue);
             model.addAttribute("typedBranch", branch);
             model.addAttribute("typedModel", runsOn);
-            page.fill(project, model);
-            return ProjectPage.VIEW;
+            return page.runs(project, model);
         }
+    }
+
+    /** A project's runs, and the form to start one by hand. */
+    @GetMapping("/projects/{projectId}/runs")
+    String runsOf(@PathVariable long projectId, Model model) {
+        return page.runs(existing(projects.project(projectId)), model);
     }
 
     @GetMapping("/runs/{runId}")

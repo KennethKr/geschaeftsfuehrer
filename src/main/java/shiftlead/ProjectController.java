@@ -25,10 +25,9 @@ import shiftlead.github.RepoRef;
 @Controller
 class ProjectController {
 
-    private static final String HOME = "home";
-    private static final String PROJECT = "project";
-    private static final String REPO_LIST = "project :: repos";
-    private static final String REPO_STATUS = "project :: status";
+    private static final String PROJECTS = "projects";
+    private static final String REPO_LIST = "project-settings :: repos";
+    private static final String REPO_STATUS = "project-settings :: status";
     private static final String REPO_PROBLEM = "repoProblem";
     private static final String NAME_PROBLEM = "nameProblem";
 
@@ -47,10 +46,10 @@ class ProjectController {
         this.page = page;
     }
 
-    @GetMapping("/")
-    String home(Model model) {
+    @GetMapping("/projects")
+    String projects(Model model) {
         model.addAttribute("projects", store.projects());
-        return HOME;
+        return PROJECTS;
     }
 
     /** A project starts from a repo and is named after it; pasting the same repo again opens that project. */
@@ -62,7 +61,7 @@ class ProjectController {
                     store.linkRepo(project.id(), found);
                     return redirectTo(project);
                 },
-                problem -> rejected(response, model, REPO_PROBLEM, problem, home(model)));
+                problem -> rejected(response, model, REPO_PROBLEM, problem, projects(model)));
     }
 
     @PostMapping("/projects/{projectId}/name")
@@ -77,12 +76,24 @@ class ProjectController {
             return rejected(response, model, NAME_PROBLEM,
                     "There is already a project called \"" + trimmed + "\".", repos(project, model, false));
         }
-        return redirectTo(project);
+        return toSettings(project);
     }
 
     @GetMapping("/projects/{projectId}")
     String project(@PathVariable long projectId, Model model) {
-        return repos(existing(store.project(projectId)), model, false);
+        return page.overview(existing(store.project(projectId)), model);
+    }
+
+    @GetMapping("/projects/{projectId}/settings")
+    String settings(@PathVariable long projectId, Model model) {
+        return page.settings(existing(store.project(projectId)), model);
+    }
+
+    /** The board as it is right now. Loaded by the overview after the page, so the page never waits for GitHub. */
+    @GetMapping("/projects/{projectId}/board")
+    String board(@PathVariable long projectId, Model model) {
+        page.board(existing(store.project(projectId)), model);
+        return "project :: board";
     }
 
     @PostMapping("/projects/{projectId}/repos")
@@ -115,7 +126,7 @@ class ProjectController {
         Project project = existing(store.project(projectId));
         if (board.isBlank()) {
             store.board(projectId, null);
-            return redirectTo(project);
+            return toSettings(project);
         }
         Optional<BoardRef> ref = BoardRef.parse(board);
         String problem = ref.isEmpty()
@@ -131,7 +142,7 @@ class ProjectController {
             return rejected(response, model, "boardProblem", problem, repos(project, model, false));
         }
         store.board(projectId, ref.get().url());
-        return redirectTo(project);
+        return toSettings(project);
     }
 
     /** Names the container image a repo's runs use. Blank goes back to the default image. */
@@ -170,13 +181,17 @@ class ProjectController {
         };
     }
 
+    private static String toSettings(Project project) {
+        return "redirect:/projects/" + project.id() + "/settings";
+    }
+
     private static String redirectTo(Project project) {
         return "redirect:/projects/" + project.id();
     }
 
     private String repos(Project project, Model model, boolean listOnly) {
-        page.fill(project, model);
-        return listOnly ? REPO_LIST : PROJECT;
+        String settings = page.settings(project, model);
+        return listOnly ? REPO_LIST : settings;
     }
 
     private static String rejected(HttpServletResponse response, Model model, String field, String message,

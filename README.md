@@ -15,7 +15,7 @@ Status: slices 1 to 7 are built: projects, repos, skills, runs, jobs, agents, an
 mvn -q -DskipTests package && java -jar target/shiftlead-0.1.0-SNAPSHOT.jar
 ```
 
-Then open <http://127.0.0.1:8080>. State lives in `data/shiftlead.db`. Test with `mvn test`.
+Then open <http://127.0.0.1:8080>. The front page is the dashboard: what is running, what waits, and what needs you, across every project. State lives in `data/shiftlead.db`. Test with `mvn test`.
 
 ## GitHub token
 
@@ -31,7 +31,7 @@ To run skills, the token also needs write access to issues, contents and pull re
 
 ## GitHub App (optional)
 
-To have Shiftlead act as a bot and not as you, give an organisation its own private GitHub App. On a project page, under "GitHub identity", press "Create a GitHub App for …". GitHub shows the app filled in; press "Create GitHub App", then install it on the repos Shiftlead should work on. Back on the project page, switch "Act as" to the organisation's GitHub App.
+To have Shiftlead act as a bot and not as you, give an organisation its own private GitHub App. On a project's Settings tab, under "GitHub identity", press "Create a GitHub App for …". GitHub shows the app filled in; press "Create GitHub App", then install it on the repos Shiftlead should work on. Back on the Settings tab, switch "Act as" to the organisation's GitHub App.
 
 You need to be an owner of the organisation. The app's private key is stored in the macOS keychain. Projects you do not switch keep using your personal token.
 
@@ -53,7 +53,7 @@ security add-generic-password -U -s shiftlead-claude -a "$USER" -w
 
 Runs need Docker. The first run builds the `shiftlead-agent` image, which takes a few minutes.
 
-- **On an issue:** on a project page, paste an issue URL, choose a skill and press "Run now". The run works on the issue's own branch, `shiftlead/issue-<n>`, comments its result on the issue, and opens or updates a pull request if it committed anything. A later run on the same issue continues that branch.
+- **On an issue:** on a project's Runs tab, paste an issue URL, choose a skill and press "Run now". The run works on the issue's own branch, `shiftlead/issue-<n>`, comments its result on the issue, and opens or updates a pull request if it committed anything. A later run on the same issue continues that branch.
 - **As a job:** leave the issue empty and pick a repo, and optionally a branch. A job has no issue; whatever it finds it raises as new issues, labelled `shiftlead`.
 
 Each run keeps its files under `data/runs/<id>/`: the prompt the agent was given, the skill, the clone it worked in, the issue drafts it left, a readable `log.txt` and the raw `events.jsonl`.
@@ -63,7 +63,7 @@ Each run keeps its files under `data/runs/<id>/`: the prompt the agent was given
 An agent is a skill put to work in a project. Open a project and follow "Agents".
 
 - **On a schedule:** pick a skill, a repo and a cron expression such as `0 6 * * 1` (Mondays at 06:00, this Mac's time). The agent runs as a job and raises issues for what it finds. At most two runs go at once; the rest wait their turn. An agent that fails three times in a row switches itself off and says why.
-- **On issues in a board column:** connect the project's GitHub Projects board on the project page first. The agent runs when an issue is moved into its column, and again when someone who can push comments on an issue there, after two quiet minutes. Issues already in the column are left alone unless you press "Run on all".
+- **On issues in a board column:** connect the project's GitHub Projects board on the project's Settings tab first. The agent runs when an issue is moved into its column, and again when someone who can push comments on an issue there, after two quiet minutes. Issues already in the column are left alone unless you press "Run on all".
 - **Handing over:** a column agent can have rules such as "if it ends with Status: done, move to In review". The next column's agent then picks the issue up. After six moves by agents with no person involved, the issue stops and waits for you.
 - **Activity:** each project has an Activity page showing what Shiftlead noticed and what it did about it.
 

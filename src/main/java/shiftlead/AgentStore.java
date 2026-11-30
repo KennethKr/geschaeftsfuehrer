@@ -52,6 +52,12 @@ class AgentStore {
                 .params(projectId, column).query(AgentStore::agent).optional();
     }
 
+    /** Agents that switched themselves off after failing, in every project. */
+    List<Agent> gaveUp() {
+        return jdbc.sql(SELECT + " where agent.enabled = 0 and agent.disabled_reason is not null order by agent.name")
+                .query(AgentStore::agent).list();
+    }
+
     /** The names of the agents that use a skill. */
     List<String> usingSkill(long skillId) {
         return jdbc.sql("select name from agent where skill_id = ? order by name collate nocase")

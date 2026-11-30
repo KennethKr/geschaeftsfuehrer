@@ -117,7 +117,7 @@ class GitHubAppController {
     String installed(@RequestParam(required = false) String state) {
         Pending asked = state == null ? null : pending.remove(state);
         refresh(asked == null ? apps.all() : apps.forOwner(asked.owner()).stream().toList());
-        return asked == null ? "redirect:/" : "redirect:/projects/" + asked.projectId();
+        return asked == null ? "redirect:/" : "redirect:/projects/" + asked.projectId() + "/settings";
     }
 
     /** Asks GitHub again where the project's apps are installed: for after installing or removing one by hand. */
@@ -126,7 +126,7 @@ class GitHubAppController {
         existing(projects.project(projectId));
         refresh(projects.reposOf(projectId).stream().map(Repo::owner).distinct()
                 .flatMap(owner -> apps.forOwner(owner).stream()).toList());
-        return "redirect:/projects/" + projectId;
+        return "redirect:/projects/" + projectId + "/settings";
     }
 
     /** Chooses who the project acts as. An app is only accepted when it can see every repo of the project. */
@@ -141,7 +141,7 @@ class GitHubAppController {
             }
         }
         projects.identity(projectId, Project.APP.equals(identity) ? Project.APP : Project.TOKEN);
-        return "redirect:/projects/" + projectId;
+        return "redirect:/projects/" + projectId + "/settings";
     }
 
     private void refresh(List<App> toCheck) {
@@ -159,8 +159,7 @@ class GitHubAppController {
     private String problemOnProject(Project project, String problem, Model model, HttpServletResponse response) {
         Pages.rejected(response);
         model.addAttribute("identityProblem", problem);
-        page.fill(project, model);
-        return ProjectPage.VIEW;
+        return page.settings(project, model);
     }
 
     /** The app's definition: private to the organisation, no webhooks, and only what Shiftlead uses. */

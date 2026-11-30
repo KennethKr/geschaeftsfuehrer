@@ -11,10 +11,41 @@
     <script th:src="@{/webjars/htmx-ext-sse/dist/sse.min.js}" defer></script>
 </head>
 <body>
-<nav th:fragment="nav">
-    <strong>Shiftlead</strong>
-    <a th:href="@{/}">Projects</a>
-    <a th:href="@{/skills}">Skills</a>
+<!-- The bar on every page. `at` names the section the page belongs to, which is shown as current. -->
+<nav class="top" th:fragment="nav(at)">
+    <a class="brand" th:href="@{/}">Shiftlead</a>
+    <a th:href="@{/}" th:classappend="${at == 'dashboard'} ? 'on'">Dashboard</a>
+    <a th:href="@{/projects}" th:classappend="${at == 'projects'} ? 'on'">Projects</a>
+    <a th:href="@{/skills}" th:classappend="${at == 'skills'} ? 'on'">Skills</a>
 </nav>
+
+<!-- The top of every page of one project: its name, who it acts as, and its tabs. -->
+<header th:fragment="project(project, tab)">
+    <div class="page-head">
+        <div class="grow">
+            <div class="crumb"><a th:href="@{/projects}">Projects</a> /</div>
+            <h1 th:text="${project.name()}">project name</h1>
+        </div>
+        <a class="button" th:href="@{/projects/{id}/runs(id=${project.id()})}">Run a skill</a>
+    </div>
+    <div class="tabs" th:with="base=@{/projects/{id}(id=${project.id()})}">
+        <a th:href="${base}" th:classappend="${tab == 'overview'} ? 'on'">Overview</a>
+        <a th:href="${base} + '/agents'" th:classappend="${tab == 'agents'} ? 'on'">Agents</a>
+        <a th:href="${base} + '/runs'" th:classappend="${tab == 'runs'} ? 'on'">Runs</a>
+        <a th:href="${base} + '/activity'" th:classappend="${tab == 'activity'} ? 'on'">Activity</a>
+        <a th:href="${base} + '/settings'" th:classappend="${tab == 'settings'} ? 'on'">Settings</a>
+    </div>
+</header>
+
+<!-- One run as a row: its state, what it ran on, and when. -->
+<li th:fragment="run(run)">
+    <span class="badge" th:classappend="'run-' + ${run.status().stored()}" th:text="${run.status().label()}">Succeeded</span>
+    <div class="grow">
+        <div><a th:href="@{/runs/{id}(id=${run.id()})}" th:text="'Run ' + ${run.id()}">Run 1</a>
+            <span th:text="${run.skillName()} + ' on ' + ${run.target()}">skill on owner/name#1</span></div>
+        <div class="sub" th:text="${run.startedBy()} + (${run.model()} != null ? ' · ' + ${run.model()} : '')">manual</div>
+    </div>
+    <span class="muted" th:title="${run.startedAt()}" th:text="${@times.ago(run.startedAt())}">started</span>
+</li>
 </body>
 </html>

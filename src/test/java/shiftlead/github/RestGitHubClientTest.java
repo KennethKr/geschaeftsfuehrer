@@ -470,10 +470,10 @@ class RestGitHubClientTest {
                 List.of(new Board.Column("opt_backlog", "Backlog"), new Board.Column("opt_ready", "Ready"),
                         new Board.Column("opt_in_progress", "In progress"), new Board.Column("opt_in_review", "In review"),
                         new Board.Column("opt_done", "Done")),
-                List.of(new Board.Item("PVTI_item1", HELLO, 42, "Backlog", "2026-11-30T06:53:43Z"),
-                        new Board.Item("PVTI_item2", HELLO, 43, "Ready", "2026-11-29T10:00:00Z"),
-                        new Board.Item("PVTI_item3", HELLO, 44, null, null),
-                        new Board.Item("PVTI_item4", new RepoRef("someone", "else"), 7, "Ready", "2026-11-28T10:00:00Z")))));
+                List.of(new Board.Item("PVTI_item1", HELLO, 42, "", "Backlog", "2026-11-30T06:53:43Z"),
+                        new Board.Item("PVTI_item2", HELLO, 43, "", "Ready", "2026-11-29T10:00:00Z"),
+                        new Board.Item("PVTI_item3", HELLO, 44, "", null, null),
+                        new Board.Item("PVTI_item4", new RepoRef("someone", "else"), 7, "", "Ready", "2026-11-28T10:00:00Z")))));
         assertThat(github.requests().get(0).body())
                 .contains("items(first: 100, after: $after)")
                 .contains("fieldValueByName(name: \\\"Status\\\")")

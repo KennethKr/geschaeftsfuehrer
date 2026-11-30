@@ -67,7 +67,7 @@ class GitHubAppTest extends AppTestBase {
 
     @Test
     void aProjectActsAsThePersonUntilToldOtherwiseAndOffersToCreateAnApp() {
-        assertThat(get(project).body())
+        assertThat(get(project + "/settings").body())
                 .contains("This project acts as <strong>you, with your personal token</strong>.")
                 .contains("has no GitHub App yet.")
                 .contains("Create a GitHub App for octocat");
@@ -141,7 +141,7 @@ class GitHubAppTest extends AppTestBase {
         assertThat(secrets.read("shiftlead-app-1234567"))
                 .contains(Base64.getEncoder().encodeToString(pem.getBytes()));
         assertThat(output.getAll()).doesNotContain("BEGIN RSA PRIVATE KEY");
-        assertThat(get(project).body()).contains(">" + BOT + "<").contains("is not installed yet.")
+        assertThat(get(project + "/settings").body()).contains(">" + BOT + "<").contains("is not installed yet.")
                 .contains("href=\"https://github.example/apps/shiftlead-octocat/installations/new\"");
     }
 
@@ -189,10 +189,10 @@ class GitHubAppTest extends AppTestBase {
         HttpResponse<String> back = visit("/github-app/installed?installation_id=1&setup_action=install&state=" + state);
 
         assertThat(back.statusCode()).isEqualTo(302);
-        assertThat(back.headers().firstValue("Location")).hasValueSatisfying(to -> assertThat(to).endsWith(project));
+        assertThat(back.headers().firstValue("Location")).hasValueSatisfying(to -> assertThat(to).endsWith(project + "/settings"));
         // The id comes from GitHub, asked as the app, not from the address the browser arrived with.
         assertThat(jdbc.sql("select installation_id from github_app").query(Long.class).single()).isEqualTo(98765);
-        assertThat(get(project).body()).contains(">" + BOT + "<").contains("is installed.").doesNotContain("is not installed yet.");
+        assertThat(get(project + "/settings").body()).contains(">" + BOT + "<").contains("is installed.").doesNotContain("is not installed yet.");
     }
 
     @Test

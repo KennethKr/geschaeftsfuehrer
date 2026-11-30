@@ -125,7 +125,7 @@ public class RestGitHubClient implements GitHubClient {
             + " projectV2(number: $number) { id field(name: \"Status\") {"
             + " ... on ProjectV2SingleSelectField { id options { id name } } }%s } } }";
     private static final String ITEMS = " items(first: 100, after: $after) { pageInfo { hasNextPage endCursor }"
-            + " nodes { id content { __typename ... on Issue { number repository { nameWithOwner } } }"
+            + " nodes { id content { __typename ... on Issue { number title repository { nameWithOwner } } }"
             + " fieldValueByName(name: \"Status\") {"
             + " ... on ProjectV2ItemFieldSingleSelectValue { name updatedAt } } } }";
     private static final String MOVE = "mutation($board: ID!, $item: ID!, $field: ID!, $option: String!) {"
@@ -397,7 +397,8 @@ public class RestGitHubClient implements GitHubClient {
         private record ItemJson(String id, Content content, Status fieldValueByName) {}
 
         @JsonIgnoreProperties(ignoreUnknown = true)
-        private record Content(@JsonProperty("__typename") String type, Integer number, Repository repository) {}
+        private record Content(@JsonProperty("__typename") String type, Integer number, String title,
+                Repository repository) {}
 
         @JsonIgnoreProperties(ignoreUnknown = true)
         private record Repository(String nameWithOwner) {}
@@ -448,7 +449,8 @@ public class RestGitHubClient implements GitHubClient {
             Status status = item.fieldValueByName();
             boolean placed = status != null && status.name() != null;
             return Optional.of(new Board.Item(item.id(), repo.get(), content.number(),
-                    placed ? status.name() : null, placed ? status.updatedAt() : null));
+                    Objects.requireNonNullElse(content.title(), ""), placed ? status.name() : null,
+                    placed ? status.updatedAt() : null));
         }
 
         /** Where the next page starts, or null on the last page. */

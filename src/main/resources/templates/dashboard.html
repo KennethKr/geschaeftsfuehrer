@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Shiftlead')}"></head>
+<body>
+<nav th:replace="~{layout :: nav('dashboard')}"></nav>
+<main>
+    <h1>Dashboard</h1>
+    <div class="metrics">
+        <div class="metric"><div class="label">Running now</div><div class="value" th:text="${running.size()}">0</div></div>
+        <div class="metric"><div class="label">Waiting to start</div><div class="value" th:text="${waiting.size()}">0</div></div>
+        <div class="metric" th:classappend="${!attention.isEmpty()} ? 'bad'">
+            <div class="label">Needs you</div><div class="value" th:text="${attention.size()}">0</div></div>
+        <div class="metric"><div class="label">Runs today</div><div class="value" th:text="${today}">0</div></div>
+    </div>
+
+    <p class="empty" th:unless="${hasProjects}">Nothing is set up yet.
+        <a th:href="@{/projects}">Add a project</a> to get started.</p>
+
+    <th:block th:unless="${attention.isEmpty()}">
+        <h2>Needs you</h2>
+        <ul class="list">
+            <li th:each="item : ${attention}">
+                <div class="grow">
+                    <div class="title" th:text="${item.what()}">what</div>
+                    <div class="sub" th:text="${item.detail()}">detail</div>
+                </div>
+                <a class="button" th:href="${item.link()}" th:text="${item.linkText()}">Open</a>
+            </li>
+        </ul>
+    </th:block>
+
+    <h2>Running now</h2>
+    <p class="empty" th:if="${running.isEmpty() and waiting.isEmpty()}">Nothing is running.</p>
+    <ul class="list" th:unless="${running.isEmpty() and waiting.isEmpty()}">
+        <li th:each="run : ${running}">
+            <span class="badge live">Running</span>
+            <div class="grow">
+                <div><a th:href="@{/runs/{id}(id=${run.id()})}" th:text="'Run ' + ${run.id()}">Run 1</a>
+                    <span th:text="${run.skillName()} + ' on ' + ${run.target()}">skill on issue</span></div>
+                <div class="sub" th:text="${run.startedBy()} + ' · started ' + ${@times.ago(run.startedAt())}">who</div>
+            </div>
+            <form class="inline" method="post" th:action="@{/runs/{id}/stop(id=${run.id()})}"><button>Stop</button></form>
+        </li>
+        <li th:each="item : ${waiting}">
+            <span class="badge wait">Waiting</span>
+            <div class="grow">
+                <div th:text="${item.who()} + ' on ' + ${item.on()}">agent on issue</div>
+                <div class="sub" th:text="${item.why()}">why</div>
+            </div>
+        </li>
+    </ul>
+
+    <h2>Recent</h2>
+    <p class="empty" th:if="${recent.isEmpty()}">No runs have finished yet.</p>
+    <ul class="list" th:unless="${recent.isEmpty()}">
+        <th:block th:each="run : ${recent}"><li th:replace="~{layout :: run(${run})}"></li></th:block>
+    </ul>
+</main>
+</body>
+</html>

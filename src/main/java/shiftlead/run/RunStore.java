@@ -83,6 +83,22 @@ public class RunStore {
                 .param(agentId).query(RunStore::run).optional();
     }
 
+    /** Every run in progress, in every project, the longest-running first. */
+    public List<Run> active() {
+        return jdbc.sql(SELECT + " where run.status = 'running' order by run.id").query(RunStore::run).list();
+    }
+
+    /** The latest runs that have ended, in every project, newest first. */
+    public List<Run> ended(int limit) {
+        return jdbc.sql(SELECT + " where run.status <> 'running' order by run.id desc limit ?")
+                .param(limit).query(RunStore::run).list();
+    }
+
+    /** How many runs have started at or after a moment, given as an ISO instant. */
+    public int startedSince(String instant) {
+        return jdbc.sql("select count(*) from run where started_at >= ?").param(instant).query(Integer.class).single();
+    }
+
     public List<Long> running() {
         return jdbc.sql("select id from run where status = 'running' order by id").query(Long.class).list();
     }

@@ -2,25 +2,28 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head('Agents · ' + ${project.name()} + ' · Shiftlead')}"></head>
 <body>
-<nav th:replace="~{layout :: nav}"></nav>
+<nav th:replace="~{layout :: nav('projects')}"></nav>
 <main>
-    <p><a th:href="@{/projects/{id}(id=${project.id()})}" th:text="${project.name()}">project</a>
-        · <a th:href="@{/projects/{id}/activity(id=${project.id()})}">Activity</a></p>
-    <h1>Agents</h1>
-    <p th:if="${rows.isEmpty()}">No agents yet.</p>
-    <ul th:unless="${rows.isEmpty()}">
+    <header th:replace="~{layout :: project(${project}, 'agents')}"></header>
+    <h2>Agents</h2>
+    <p class="empty" th:if="${rows.isEmpty()}">No agents yet.</p>
+    <ul class="list" th:unless="${rows.isEmpty()}">
         <li th:each="row : ${rows}" th:with="agent=${row.agent()}">
-            <a th:href="@{/agents/{id}(id=${agent.id()})}" th:text="${agent.name()}">name</a>
-            <span class="tag" th:text="${agent.skillName()}">skill</span>
-            <span th:text="${row.when()}">when</span>
-            <span class="status" th:text="${row.next()}">next</span>
-            <span class="status run-running" th:if="${row.waiting()}">Waiting for a free slot.</span>
-            <span class="status" th:if="${row.last()}">
-                Last: <a th:href="@{/runs/{id}(id=${row.last().id()})}" th:text="'run ' + ${row.last().id()}">run 1</a>
-                <span th:classappend="'run-' + ${row.last().status().stored()}"
-                      th:text="${row.last().status().label()}">Succeeded</span>
-            </span>
-            <span class="problem" th:if="${agent.disabledReason()}" th:text="${agent.disabledReason()}">why off</span>
+            <div class="grow">
+                <div><a class="title" th:href="@{/agents/{id}(id=${agent.id()})}" th:text="${agent.name()}">name</a>
+                    <span class="tag" th:text="${agent.skillName()}">skill</span>
+                    <span class="sub" th:if="${agent.model()}" th:text="${agent.model()}">model</span></div>
+                <div class="sub"><span th:text="${row.when()}">when</span><span th:if="${row.rules() != ''}"
+                        th:text="'. Then: ' + ${row.rules()}">rules</span></div>
+                <div class="sub" th:if="${row.last()}">
+                    Last: <a th:href="@{/runs/{id}(id=${row.last().id()})}" th:text="'run ' + ${row.last().id()}">run 1</a>
+                    <span class="badge" th:classappend="'run-' + ${row.last().status().stored()}"
+                          th:text="${row.last().status().label()}">Succeeded</span>
+                </div>
+                <div class="problem" th:if="${agent.disabledReason()}" th:text="${agent.disabledReason()}">why off</div>
+            </div>
+            <span class="badge" th:classappend="${badge[row.state()]}" th:text="${row.doing()}">Watching the board.</span>
+            <div class="actions">
             <form class="inline" method="post" th:action="@{/agents/{id}/enabled(id=${agent.id()})}">
                 <input type="hidden" name="enabled" th:value="${!agent.enabled()}">
                 <button th:text="${agent.enabled()} ? 'Switch off' : 'Switch on'">Switch off</button>
@@ -37,11 +40,14 @@
                   onsubmit="return confirm(this.dataset.confirm)">
                 <button th:text="'Run on all ' + ${row.inColumn()} + ' in the column'">Run on all 3 in the column</button>
             </form>
+            </div>
         </li>
     </ul>
 
     <h2>New agent</h2>
+    <div class="card">
     <form th:replace="~{agent :: agentForm(@{/projects/{id}/agents(id=${project.id()})})}"></form>
+    </div>
 </main>
 </body>
 </html>

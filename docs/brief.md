@@ -96,10 +96,13 @@ It is inspired by [formann](https://github.com/jervell/formann). Formann is cons
 
 | Level | Shows |
 |---|---|
-| All projects | List with status, what is running now, recent failures |
-| One project | Its repos, board, enabled skills with triggers, recent runs |
-| One run | Trigger event, issue (as a link to GitHub), live status, log, outcome |
-| Skill library | All skills; create and edit; enable per project |
+| Dashboard (the front page) | Across every project: what is running now, what waits to start, what needs you (agents that gave up, boards that cannot be read), and the latest runs |
+| Projects | The list of projects; add one from a repo URL |
+| One project, in tabs | Overview: the board's columns with the agent on each and the issues in them. Agents: each with its state, last run and actions. Runs: start one by hand, and the history. Activity: the trail. Settings: repos, board, GitHub identity, rename, delete |
+| One run | Trigger, issue (as a link to GitHub), live status, log, outcome |
+| Skill library | All skills; create and edit |
+
+One stylesheet (`static/app.css`) holds the look as tokens, with a light and a dark value each. Redesigned 30 November 2026; before that every page was a bare form.
 
 ## Build order
 

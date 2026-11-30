@@ -143,6 +143,27 @@ class BoardStore {
         jdbc.sql("delete from issue_wake where repo_id = ? and issue_number = ?").params(repoId, issueNumber).update();
     }
 
+    /** An issue agents have passed between them as often as they may. */
+    record Stuck(long projectId, String repo, int issueNumber) {
+
+        public String issue() {
+            return repo + "#" + issueNumber;
+        }
+
+        public String issueUrl() {
+            return "https://github.com/" + repo + "/issues/" + issueNumber;
+        }
+    }
+
+    /** Issues that have reached the limit on moves by agents and wait for a person. */
+    List<Stuck> stuck(int maxHops) {
+        return jdbc.sql("select project_repo.project_id, repo.owner || '/' || repo.name as repo, issue_hops.issue_number"
+                        + " from issue_hops join repo on repo.id = issue_hops.repo_id"
+                        + " join project_repo on project_repo.repo_id = repo.id where issue_hops.hops >= ?"
+                        + " order by issue_hops.issue_number")
+                .param(maxHops).query(Stuck.class).list();
+    }
+
     int hops(long repoId, int issueNumber) {
         return jdbc.sql("select hops from issue_hops where repo_id = ? and issue_number = ?")
                 .params(repoId, issueNumber).query(Integer.class).optional().orElse(0);

@@ -20,7 +20,7 @@ public record Board(String id, String statusFieldId, List<Column> columns, List<
      * @param column the column it is in, or null when it has no status
      * @param since  when it got that status, as an ISO instant
      */
-    public record Item(String id, RepoRef repo, int issueNumber, String column, String since) {}
+    public record Item(String id, RepoRef repo, int issueNumber, String title, String column, String since) {}
 
     public Optional<Column> column(String name) {
         return columns.stream().filter(column -> column.name().equals(name)).findFirst();

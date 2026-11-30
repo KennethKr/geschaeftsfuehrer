@@ -312,7 +312,7 @@ class RunsTest extends AppTestBase {
         awaitFinished(second);
 
         assertThat(second).isGreaterThan(first);
-        assertThat(get(project).body()).containsSubsequence("Run " + second, "Run " + first);
+        assertThat(get(project + "/runs").body()).containsSubsequence("Run " + second, "Run " + first);
     }
 
     @Test
@@ -333,7 +333,7 @@ class RunsTest extends AppTestBase {
         long run = startRun(ISSUE_URL);
         awaitFinished(run);
 
-        assertThat(get(project).body())
+        assertThat(get(project + "/runs").body())
                 .contains("href=\"/runs/" + run + "\"")
                 .contains("triage on octocat/Hello-World#42")
                 .contains("run-succeeded")
@@ -460,7 +460,7 @@ class RunsTest extends AppTestBase {
     void withoutSkillsTheProjectPagePointsToTheLibrary() {
         post("/skills/" + skill + "/delete");
 
-        assertThat(get(project).body()).contains("No skills yet.").contains("href=\"/skills/new\"").doesNotContain("Run now");
+        assertThat(get(project + "/runs").body()).contains("No skills yet.").contains("href=\"/skills/new\"").doesNotContain("Run now");
     }
 
     @Test
@@ -582,7 +582,7 @@ class RunsTest extends AppTestBase {
                 .contains("Fixed the Sunday greeting.")
                 .doesNotContain("<dt>Issue</dt>")
                 .doesNotContain("<dt>Comment</dt>");
-        assertThat(get(project).body()).contains("triage on octocat/Hello-World@master");
+        assertThat(get(project + "/runs").body()).contains("triage on octocat/Hello-World@master");
     }
 
     @Test
@@ -681,7 +681,7 @@ class RunsTest extends AppTestBase {
         awaitFinished(run);
 
         assertThat(get("/runs/" + run).body()).contains("octocat/Hello-World@master");
-        assertThat(get(project).body()).contains(">octocat/Hello-World</option>").contains(">octocat/Spoon-Knife</option>");
+        assertThat(get(project + "/runs").body()).contains(">octocat/Hello-World</option>").contains(">octocat/Spoon-Knife</option>");
     }
 
     @Test
@@ -780,7 +780,7 @@ class RunsTest extends AppTestBase {
 
         assertThat(String.join("\n", DOCKER.calls())).contains("--env ANTHROPIC_MODEL=haiku");
         assertThat(get("/runs/" + run).body()).containsSubsequence("<dt>Model</dt>", "haiku");
-        assertThat(get(project).body()).contains("placeholder=\"the skill's model\"");
+        assertThat(get(project + "/runs").body()).contains("placeholder=\"the skill's model\"");
     }
 
     @Test
@@ -823,7 +823,7 @@ class RunsTest extends AppTestBase {
         awaitFinished(run);
 
         assertThat(set.statusCode()).isEqualTo(200);
-        assertThat(get(project).body()).contains("value=\"webshop-agent:1.2\"");
+        assertThat(get(project + "/settings").body()).contains("value=\"webshop-agent:1.2\"");
         assertThat(DOCKER.calls()).contains("image inspect webshop-agent:1.2")
                 .anyMatch(call -> call.contains("webshop-agent:1.2 sh -c"));
     }
@@ -848,7 +848,7 @@ class RunsTest extends AppTestBase {
         post(project + "/repos/" + repo + "/image", "image", "  ");
 
         assertThat(jdbc.sql("select image from repo").query(String.class).optional()).isEmpty();
-        assertThat(get(project).body()).contains("placeholder=\"" + DockerSandbox.DEFAULT_IMAGE + "\"");
+        assertThat(get(project + "/settings").body()).contains("placeholder=\"" + DockerSandbox.DEFAULT_IMAGE + "\"");
     }
 
     @Test

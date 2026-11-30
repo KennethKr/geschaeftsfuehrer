@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Projects · Shiftlead')}"></head>
+<body>
+<nav th:replace="~{layout :: nav('projects')}"></nav>
+<main>
+    <h1>Projects</h1>
+    <p class="empty" th:if="${projects.isEmpty()}">No projects yet.</p>
+    <ul class="list" th:unless="${projects.isEmpty()}" style="margin-top: 16px">
+        <li th:each="project : ${projects}">
+            <a class="title" th:href="@{/projects/{id}(id=${project.id()})}" th:text="${project.name()}">project name</a>
+        </li>
+    </ul>
+    <h2>New project</h2>
+    <form class="line" method="post" th:action="@{/projects}">
+        <label>Repo <input name="repo" required placeholder="GitHub repo URL or owner/name" autocomplete="off"></label>
+        <button class="primary">Create</button>
+    </form>
+    <p class="hint">A project starts from one repo and is named after it. You can rename it and add more repos later.</p>
+    <p class="problem" th:if="${repoProblem}" th:text="${repoProblem}">problem</p>
+</main>
+</body>
+</html>

@@ -71,7 +71,10 @@ class BoardWatcher {
 
     /** Looks at every watched board and its repos' comments, then starts the agents whose wait is over. */
     void look(Instant now) {
-        for (Project project : board.watched()) {
+        List<Project> watched = board.watched();
+        // A project that is no longer watched has no problem worth reporting.
+        problems.keySet().retainAll(watched.stream().map(Project::id).toList());
+        for (Project project : watched) {
             Optional<BoardRef> ref = BoardRef.parse(project.boardUrl());
             if (ref.isPresent()) {
                 switch (identity.clientFor(project).board(ref.get())) {

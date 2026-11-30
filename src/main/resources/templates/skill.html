@@ -2,8 +2,9 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head((${skillId} == null ? 'New skill' : ${form.name()}) + ' · Shiftlead')}"></head>
 <body>
-<nav th:replace="~{layout :: nav}"></nav>
+<nav th:replace="~{layout :: nav('skills')}"></nav>
 <main>
+    <div class="crumb"><a th:href="@{/skills}">Skills</a> /</div>
     <h1 th:text="${skillId} == null ? 'New skill' : 'Edit skill'">Edit skill</h1>
     <form class="fields" method="post"
           th:action="${skillId} == null ? @{/skills} : @{/skills/{id}(id=${skillId})}">
@@ -37,11 +38,11 @@
         <p class="hint">Optional. A short name follows new versions; a full model id pins one. A run can override it.</p>
         <p class="problem" th:if="${problems['model']}" th:text="${problems['model']}">problem</p>
 
-        <button>Save</button>
+        <button class="primary">Save</button>
     </form>
     <form method="post" th:if="${skillId} != null" th:action="@{/skills/{id}/delete(id=${skillId})}"
-          onsubmit="return confirm('Delete this skill? This cannot be undone.')">
-        <button>Delete</button>
+          style="margin-top: 12px" onsubmit="return confirm('Delete this skill? This cannot be undone.')">
+        <button class="danger">Delete</button>
     </form>
 </main>
 </body>

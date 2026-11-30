@@ -2,9 +2,11 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head(${agent.name()} + ' · Shiftlead')}"></head>
 <body>
-<nav th:replace="~{layout :: nav}"></nav>
+<nav th:replace="~{layout :: nav('projects')}"></nav>
 <main>
-    <p><a th:href="@{/projects/{id}/agents(id=${project.id()})}">Agents</a></p>
+    <div class="crumb"><a th:href="@{/projects}">Projects</a> /
+        <a th:href="@{/projects/{id}(id=${project.id()})}" th:text="${project.name()}">project</a> /
+        <a th:href="@{/projects/{id}/agents(id=${project.id()})}">Agents</a> /</div>
     <h1>Edit agent</h1>
     <form class="fields" method="post" th:fragment="agentForm(action)"
           th:action="${action} ?: @{/agents/{id}(id=${agent.id()})}">
@@ -21,9 +23,10 @@
         </label>
         <p class="problem" th:if="${problems['skill']}" th:text="${problems['skill']}">problem</p>
 
-        <fieldset>
+        <fieldset data-kind="schedule">
             <legend><label><input type="radio" name="kind" value="schedule" th:checked="${form.scheduled()}">
                 On a schedule</label></legend>
+            <div class="kind-fields">
             <label>Repo
                 <select name="repo">
                     <option th:each="repo : ${repos}" th:value="${repo.id()}" th:text="${repo.fullName()}"
@@ -45,11 +48,13 @@
                 <span th:each="moment, each : ${upcoming}"
                       th:text="${moment} + (${each.last} ? '' : ', ')">Monday 7 December 06:00</span></p>
             <p class="problem" th:if="${problems['cron']}" th:text="${problems['cron']}">problem</p>
+        </div>
         </fieldset>
 
-        <fieldset>
+        <fieldset data-kind="state">
             <legend><label><input type="radio" name="kind" value="state" th:checked="${!form.scheduled()}">
                 On issues in a board column</label></legend>
+            <div class="kind-fields">
             <p class="hint">The agent runs when an issue is moved into the column, and again when someone who can
                 push comments on an issue that is there. Issues already in the column are left alone.</p>
             <p th:if="${columns == null}">Connect a board on the project page first.</p>
@@ -90,6 +95,7 @@
                     Projects: Read and write.</p>
                 <p class="problem" th:if="${problems['rules']}" th:text="${problems['rules']}">problem</p>
             </th:block>
+        </div>
         </fieldset>
         <p class="problem" th:if="${problems['kind']}" th:text="${problems['kind']}">problem</p>
 
@@ -110,11 +116,26 @@
         <p class="hint">Optional. What this agent should do on top of its skill, such as "only look at the payments module".</p>
         <p class="problem" th:if="${problems['instructions']}" th:text="${problems['instructions']}">problem</p>
 
-        <button>Save</button>
+        <button class="primary">Save</button>
+        <!-- Shows only the fields of the kind that is chosen. Without scripts both stay visible, which still works. -->
+        <script>
+            (function (form) {
+                function show() {
+                    var kind = (form.querySelector('input[name=kind]:checked') || {}).value;
+                    form.querySelectorAll('fieldset[data-kind]').forEach(function (set) {
+                        set.querySelectorAll('.kind-fields').forEach(function (fields) {
+                            fields.hidden = set.dataset.kind !== kind;
+                        });
+                    });
+                }
+                form.addEventListener('change', show);
+                show();
+            })(document.currentScript.closest('form'));
+        </script>
     </form>
-    <form method="post" th:action="@{/agents/{id}/delete(id=${agent.id()})}"
+    <form method="post" th:action="@{/agents/{id}/delete(id=${agent.id()})}" style="margin-top: 12px"
           onsubmit="return confirm('Delete this agent? Its past runs are kept.')">
-        <button>Delete</button>
+        <button class="danger">Delete</button>
     </form>
 </main>
 </body>

@@ -177,6 +177,20 @@ class BoardTest extends AppTestBase {
     }
 
     @Test
+    void aProblemWithABoardIsForgottenOnceNobodyWatchesIt() {
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        GITHUB.respond("POST", "/graphql", 502, Map.of(), "{}");
+        clock.tick(t0.plusMinutes(1));
+        assertThat(get(project + "/activity").body()).contains("Could not read the board.");
+
+        post("/agents/" + agentId("Triage") + "/enabled", "enabled", "false");
+        clock.tick(t0.plusMinutes(2));
+
+        assertThat(get(project + "/activity").body()).doesNotContain("Could not read the board.");
+    }
+
+    @Test
     void aBoardThatCannotBeReadIsSaidAndTheNextLookTriesAgain() throws Exception {
         agentOn("Triage", "Ready");
         clock.tick(t0);

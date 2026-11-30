@@ -2,18 +2,23 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head('Skills · Shiftlead')}"></head>
 <body>
-<nav th:replace="~{layout :: nav}"></nav>
+<nav th:replace="~{layout :: nav('skills')}"></nav>
 <main>
-    <h1>Skills</h1>
-    <p th:if="${skills.isEmpty()}">No skills yet.</p>
-    <ul th:unless="${skills.isEmpty()}">
+    <div class="page-head">
+        <h1 class="grow">Skills</h1>
+        <a class="button primary" th:href="@{/skills/new}">New skill</a>
+    </div>
+    <p class="hint">A skill is a set of instructions an agent follows. Agents put skills to work in a project.</p>
+    <p class="empty" th:if="${skills.isEmpty()}">No skills yet.</p>
+    <ul class="list" th:unless="${skills.isEmpty()}" style="margin-top: 16px">
         <li th:each="skill : ${skills}">
-            <a th:href="@{/skills/{id}(id=${skill.id()})}" th:text="${skill.name()}">skill-name</a>
-            <span class="tag" th:if="${skill.model()}" th:text="${skill.model()}">model</span>
-            <span class="status" th:text="${skill.description()}">description</span>
+            <div class="grow">
+                <div><a class="title" th:href="@{/skills/{id}(id=${skill.id()})}" th:text="${skill.name()}">skill-name</a>
+                    <span class="tag" th:if="${skill.model()}" th:text="${skill.model()}">model</span></div>
+                <div class="sub" th:text="${skill.description()}">description</div>
+            </div>
         </li>
     </ul>
-    <p><a th:href="@{/skills/new}">New skill</a></p>
 </main>
 </body>
 </html>

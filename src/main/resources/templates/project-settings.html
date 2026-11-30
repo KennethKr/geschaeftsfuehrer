@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Settings · ' + ${project.name()} + ' · Shiftlead')}"></head>
+<body>
+<nav th:replace="~{layout :: nav('projects')}"></nav>
+<main>
+    <header th:replace="~{layout :: project(${project}, 'settings')}"></header>
+
+    <h2>Name</h2>
+    <div class="card">
+        <form class="line" method="post" th:action="@{/projects/{id}/name(id=${project.id()})}">
+            <label>Name <input name="name" required maxlength="100" autocomplete="off" th:value="${project.name()}"></label>
+            <button>Rename</button>
+        </form>
+        <p class="problem" th:if="${nameProblem}" th:text="${nameProblem}">problem</p>
+    </div>
+
+    <h2>GitHub identity</h2>
+    <div class="card">
+        <p style="margin-top: 0">This project acts as <strong th:text="${actsAs}">you</strong>.</p>
+        <form class="line" method="post" th:action="@{/projects/{id}/identity(id=${project.id()})}">
+            <label>Act as
+                <select name="identity">
+                    <option value="token" th:selected="${!project.usesApp()}">me, with my personal token</option>
+                    <option value="app" th:selected="${project.usesApp()}">the organisation's GitHub App</option>
+                </select>
+            </label>
+            <button>Switch</button>
+        </form>
+        <p class="problem" th:if="${identityProblem}" th:text="${identityProblem}">problem</p>
+        <ul th:unless="${owners.isEmpty()}" style="margin-top: 12px">
+            <li class="row" th:each="owner : ${owners}">
+                <div class="grow">
+                    <span class="title" th:text="${owner.name()}">owner</span>
+                    <th:block th:if="${owner.app() == null}"><span class="sub">has no GitHub App yet.</span></th:block>
+                    <th:block th:if="${owner.app() != null}">
+                        <a th:href="${owner.app().htmlUrl()}" th:text="${owner.app().bot()}">shiftlead-acme[bot]</a>
+                        <span class="badge ok" th:if="${owner.app().installed()}">is installed.</span>
+                        <span class="badge bad" th:unless="${owner.app().installed()}">is not installed yet.</span>
+                        <span class="sub" th:unless="${owner.app().installed()}">
+                            <a th:href="${owner.app().installUrl()}">Install it on GitHub</a>, then check again.</span>
+                    </th:block>
+                </div>
+                <form class="inline" method="post" th:if="${owner.app() == null}"
+                      th:action="@{/projects/{id}/github-app(id=${project.id()})}">
+                    <input type="hidden" name="owner" th:value="${owner.name()}">
+                    <button th:text="'Create a GitHub App for ' + ${owner.name()}">Create a GitHub App</button>
+                </form>
+                <form class="inline" method="post" th:if="${owner.app() != null}"
+                      th:action="@{/projects/{id}/github-app/check(id=${project.id()})}">
+                    <button>Check again</button>
+                </form>
+            </li>
+        </ul>
+    </div>
+
+    <h2>Board</h2>
+    <div class="card">
+        <form class="line" method="post" th:action="@{/projects/{id}/board(id=${project.id()})}">
+            <label>Board <input name="board" autocomplete="off" placeholder="GitHub Projects board URL" style="width: 28rem"
+                                th:value="${typedBoard} ?: ${project.boardUrl()}"></label>
+            <button>Connect</button>
+        </form>
+        <p class="hint">The board's columns are the states agents can work on. Leave empty to disconnect.</p>
+        <p class="problem" th:if="${boardProblem}" th:text="${boardProblem}">problem</p>
+    </div>
+
+    <h2>Repos</h2>
+    <section id="repos" class="card" th:fragment="repos"
+             th:with="reposUrl=@{/projects/{id}/repos(id=${project.id()})}">
+        <p class="empty" th:if="${repos.isEmpty()}">No repos yet.</p>
+        <ul th:unless="${repos.isEmpty()}">
+            <li class="row" th:each="repo : ${repos}">
+                <div class="grow">
+                    <a class="title" th:href="${repo.url()}" th:text="${repo.fullName()}">owner/name</a>
+                    <span class="tag" th:text="${repo.isPrivate()} ? 'private' : 'public'">public</span>
+                    <!-- The page never waits for GitHub: each row fetches its own live status. -->
+                    <span class="status" th:attr="hx-get=@{/repos/{id}/status(id=${repo.id()})}"
+                          hx-trigger="load" hx-swap="outerHTML">checking…</span>
+                </div>
+                <form class="inline" method="post" th:action="${reposUrl} + '/' + ${repo.id()} + '/image'"
+                      th:attr="hx-post=${reposUrl} + '/' + ${repo.id()} + '/image'"
+                      hx-target="#repos" hx-swap="outerHTML">
+                    <label>Image <input name="image" autocomplete="off" th:value="${repo.image()}"
+                                        th:placeholder="${repo.imageOrDefault()}"></label>
+                    <button>Set</button>
+                </form>
+                <button type="button" class="quiet" th:attr="hx-delete=${reposUrl} + '/' + ${repo.id()}"
+                        hx-target="#repos" hx-swap="outerHTML">Remove</button>
+            </li>
+        </ul>
+        <form class="line" method="post" th:action="${reposUrl}" th:attr="hx-post=${reposUrl}"
+              hx-target="#repos" hx-swap="outerHTML" style="margin-top: 12px">
+            <label>Add repo <input name="repo" required placeholder="GitHub repo URL or owner/name" autocomplete="off"></label>
+            <button>Add</button>
+        </form>
+        <p class="problem" th:if="${repoProblem}" th:text="${repoProblem}">problem</p>
+        <p class="problem" th:if="${imageProblem}" th:text="${imageProblem}">problem</p>
+    </section>
+</main>
+<span th:remove="all">
+    <span th:fragment="status" class="status" th:classappend="${status.ok()} ? 'ok' : 'problem'"
+          th:text="${status.text()}">status</span>
+</span>
+</body>
+</html>

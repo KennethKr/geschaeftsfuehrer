@@ -75,6 +75,9 @@ abstract class AppTestBase {
     @Autowired
     JdbcClient jdbc;
 
+    @Autowired
+    BoardWatcher watcher;
+
     final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build();
 
     @BeforeEach
@@ -87,6 +90,8 @@ abstract class AppTestBase {
         token = TOKEN;
         claudeToken = CLAUDE_TOKEN;
         DOCKER.reset();
+        // With nothing left to watch, a look forgets what the last test's boards had wrong with them.
+        watcher.look(java.time.Instant.now());
     }
 
     /** Waits until no run is in progress. */

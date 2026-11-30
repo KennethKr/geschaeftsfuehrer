@@ -65,7 +65,7 @@ class AppTest extends AppTestBase {
 
     @Test
     void htmxIsServedByTheAppItselfNotACdn() {
-        java.util.regex.Matcher script = java.util.regex.Pattern.compile("<script src=\"([^\"]+)\"").matcher(get("/").body());
+        java.util.regex.Matcher script = java.util.regex.Pattern.compile("<script src=\"([^\"]+)\"").matcher(get("/projects").body());
 
         assertThat(script.find()).isTrue();
         assertThat(script.group(1)).startsWith("/");
@@ -77,7 +77,7 @@ class AppTest extends AppTestBase {
 
     @Test
     void homePageStartsEmpty() {
-        HttpResponse<String> home = get("/");
+        HttpResponse<String> home = get("/projects");
 
         assertThat(home.statusCode()).isEqualTo(200);
         assertThat(home.body()).contains("Shiftlead").contains("No projects yet");
@@ -91,12 +91,12 @@ class AppTest extends AppTestBase {
         assertThat(created.uri().getPath()).matches("/projects/\\d+");
         assertThat(GITHUB.requests())
                 .containsExactly(GitHubStub.Request.get("/repos/octocat/Hello-World", "Bearer " + TOKEN));
-        assertThat(created.body())
-                .contains("<h1>octocat/Hello-World</h1>")
+        assertThat(created.body()).contains("<h1>octocat/Hello-World</h1>");
+        assertThat(get(created.uri().getPath() + "/settings").body())
                 .contains("href=\"https://github.com/octocat/Hello-World\"")
                 .contains(">public<")
                 .doesNotContain("No repos yet");
-        assertThat(get("/").body())
+        assertThat(get("/projects").body())
                 .contains("href=\"" + created.uri().getPath() + "\"")
                 .contains(">octocat/Hello-World<")
                 .doesNotContain("No projects yet");
@@ -150,9 +150,9 @@ class AppTest extends AppTestBase {
         HttpResponse<String> renamed = post(project + "/name", "name", "  Web shop ");
 
         assertThat(renamed.statusCode()).isEqualTo(200);
-        assertThat(renamed.uri().getPath()).isEqualTo(project);
+        assertThat(renamed.uri().getPath()).isEqualTo(project + "/settings");
         assertThat(renamed.body()).contains("<h1>Web shop</h1>").contains("value=\"Web shop\"");
-        assertThat(get("/").body()).contains(">Web shop<").doesNotContain(">octocat/Hello-World<");
+        assertThat(get("/projects").body()).contains(">Web shop<").doesNotContain(">octocat/Hello-World<");
     }
 
     @Test
@@ -200,7 +200,7 @@ class AppTest extends AppTestBase {
     void projectNamesAreEscapedOnThePage() {
         post(createProject() + "/name", "name", "<script>alert(1)</script>");
 
-        assertThat(get("/").body()).doesNotContain("<script>alert(1)</script>").contains("&lt;script&gt;");
+        assertThat(get("/projects").body()).doesNotContain("<script>alert(1)</script>").contains("&lt;script&gt;");
     }
 
     @Test
@@ -221,7 +221,7 @@ class AppTest extends AppTestBase {
         HttpResponse<String> added = post(project + "/repos", "repo", "octocat/Spoon-Knife");
 
         assertThat(added.statusCode()).isEqualTo(200);
-        assertThat(get(project).body())
+        assertThat(get(project + "/settings").body())
                 .contains("href=\"https://github.com/octocat/Hello-World\"")
                 .contains("href=\"https://github.com/octocat/Spoon-Knife\"");
     }
@@ -232,7 +232,7 @@ class AppTest extends AppTestBase {
 
         post(project + "/repos", "repo", "octocat/Hello-World");
 
-        assertThat(get(project).body().split("href=\"https://github.com/octocat/Hello-World\"", -1)).hasSize(2);
+        assertThat(get(project + "/settings").body().split("href=\"https://github.com/octocat/Hello-World\"", -1)).hasSize(2);
     }
 
     @Test
@@ -243,7 +243,7 @@ class AppTest extends AppTestBase {
         post(project + "/repos", "repo", "octocat/Hello-Moon");
 
         assertThat(jdbc.sql("select name from repo").query(String.class).list()).containsExactly("Hello-Moon");
-        assertThat(get(project).body())
+        assertThat(get(project + "/settings").body())
                 .contains("href=\"https://github.com/octocat/Hello-Moon\"")
                 .doesNotContain("href=\"https://github.com/octocat/Hello-World\"");
     }
@@ -253,7 +253,7 @@ class AppTest extends AppTestBase {
         GITHUB.respond("/repos/octocat/Hello-World", 200, java.util.Map.of(),
                 GitHubStub.fixture("repo-found.json").replace("\"private\": false", "\"private\": true"));
 
-        assertThat(get(createProject()).body()).contains(">private<").doesNotContain(">public<");
+        assertThat(get(createProject() + "/settings").body()).contains(">private<").doesNotContain(">public<");
     }
 
     @Test
@@ -298,7 +298,7 @@ class AppTest extends AppTestBase {
 
         assertThat(removed.statusCode()).isEqualTo(200);
         assertThat(removed.body()).contains("No repos yet").doesNotContain("<html");
-        assertThat(get(project).body()).contains("No repos yet");
+        assertThat(get(project + "/settings").body()).contains("No repos yet");
         assertThat(count("repo")).isEqualTo(1);
     }
 
@@ -310,7 +310,7 @@ class AppTest extends AppTestBase {
         long repoId = jdbc.sql("select id from repo").query(Long.class).single();
         GITHUB.reset();
 
-        assertThat(get(project).body()).contains("hx-get=\"/repos/" + repoId + "/status\"");
+        assertThat(get(project + "/settings").body()).contains("hx-get=\"/repos/" + repoId + "/status\"");
         assertThat(GITHUB.requests()).isEmpty();
     }
 
@@ -387,7 +387,7 @@ class AppTest extends AppTestBase {
 
         assertThat(foreign.statusCode()).isEqualTo(403);
         assertThat(sandboxed.statusCode()).isEqualTo(403);
-        assertThat(get("/").body()).contains("No projects yet");
+        assertThat(get("/projects").body()).contains("No projects yet");
     }
 
     @Test
@@ -395,7 +395,7 @@ class AppTest extends AppTestBase {
         HttpResponse<String> own = send(form("/projects", "repo", "octocat/Hello-World").header("Origin", "http://127.0.0.1:" + port));
 
         assertThat(own.statusCode()).isEqualTo(200);
-        assertThat(get("/").body()).contains(">octocat/Hello-World<");
+        assertThat(get("/projects").body()).contains(">octocat/Hello-World<");
     }
 
     // --- Helpers ---

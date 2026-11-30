@@ -25,7 +25,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import shiftlead.github.BoardRef;
 import shiftlead.github.GitHubResult;
 import shiftlead.run.Run;
-import shiftlead.run.RunStore;
 
 @Controller
 class AgentController {
@@ -33,32 +32,23 @@ class AgentController {
     private static final String LIST = "agents";
     private static final String EDITOR = "agent";
 
-    /**
-     * One line of the agents list: the agent and what there is to say about it right now.
-     *
-     * @param inColumn how many issues sit in the agent's column; 0 for a scheduled agent
-     */
-    record Row(Agent agent, String when, String next, Run last, boolean waiting, int inColumn) {}
-
     private final ProjectStore projects;
     private final SkillStore skills;
     private final AgentStore agents;
-    private final RunStore runs;
     private final AgentStarter starter;
-    private final AgentClock agentClock;
+    private final AgentRows agentRows;
     private final GitHubIdentity identity;
     private final BoardStore board;
     private final BoardWatcher watcher;
     private final Clock clock;
 
-    AgentController(ProjectStore projects, SkillStore skills, AgentStore agents, RunStore runs, AgentStarter starter,
-            AgentClock agentClock, GitHubIdentity identity, BoardStore board, BoardWatcher watcher, Clock clock) {
+    AgentController(ProjectStore projects, SkillStore skills, AgentStore agents, AgentStarter starter,
+            AgentRows agentRows, GitHubIdentity identity, BoardStore board, BoardWatcher watcher, Clock clock) {
         this.projects = projects;
         this.skills = skills;
         this.agents = agents;
-        this.runs = runs;
         this.starter = starter;
-        this.agentClock = agentClock;
+        this.agentRows = agentRows;
         this.identity = identity;
         this.board = board;
         this.watcher = watcher;
@@ -227,8 +217,8 @@ class AgentController {
     }
 
     private String list(Project project, AgentForm form, Map<String, String> problems, Model model) {
-        ZonedDateTime now = ZonedDateTime.now(clock);
-        model.addAttribute("rows", agents.agentsOf(project.id()).stream().map(agent -> row(agent, now)).toList());
+        model.addAttribute("rows", agentRows.of(project.id()));
+        model.addAttribute("badge", AgentRows.BADGE);
         return editing(project, null, form, problems, model, LIST);
     }
 
@@ -250,32 +240,6 @@ class AgentController {
                         .map(AgentSchedule::inWords).toList())
                 .orElse(List.of()));
         return view;
-    }
-
-    private Row row(Agent agent, ZonedDateTime now) {
-        String when = agent.scheduled()
-                ? agent.cron() + " on " + agent.repo() + (agent.branch() == null ? "" : "@" + agent.branch())
-                : "issues in \"" + agent.boardColumn() + "\"";
-        return new Row(agent, when, status(agent, now), runs.lastOf(agent.id()).orElse(null),
-                agentClock.isWaiting(agent.id()),
-                agent.scheduled() ? 0 : board.itemsIn(agent.projectId(), agent.boardColumn()).size());
-    }
-
-    /** What the agent is doing, or will do next, in a few words. */
-    private String status(Agent agent, ZonedDateTime now) {
-        if (!agent.enabled()) {
-            return "Switched off.";
-        }
-        if (agent.scheduled()) {
-            return AgentSchedule.parse(agent.cron())
-                    .flatMap(cron -> AgentSchedule.next(cron, now, 1).stream().findFirst())
-                    .map(moment -> "Next: " + AgentSchedule.inWords(moment))
-                    .orElse("Never comes round.");
-        }
-        String waitingOn = board.wakes().stream().filter(wake -> wake.agentId() == agent.id())
-                .map(wake -> "#" + wake.issueNumber()).collect(Collectors.joining(", "));
-        return watcher.problem(agent.projectId())
-                .orElse(waitingOn.isEmpty() ? "Watching the board." : "About to run on " + waitingOn + ".");
     }
 
     private static String toList(long projectId) {

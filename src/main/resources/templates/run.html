@@ -2,11 +2,21 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head('Run ' + ${run.id()} + ' · Shiftlead')}"></head>
 <body>
-<nav th:replace="~{layout :: nav}"></nav>
+<nav th:replace="~{layout :: nav('projects')}"></nav>
 <main>
-    <p><a th:href="@{/projects/{id}(id=${run.projectId()})}">Back to the project</a></p>
-    <h1 th:text="'Run ' + ${run.id()}">Run 1</h1>
-    <dl>
+    <div class="page-head">
+        <div class="grow">
+            <div class="crumb"><a th:href="@{/projects}">Projects</a> /
+                <a th:href="@{/projects/{id}/runs(id=${run.projectId()})}">Runs</a> /</div>
+            <h1 th:text="'Run ' + ${run.id()}">Run 1</h1>
+        </div>
+        <span class="badge" th:classappend="'run-' + ${run.status().stored()}" th:text="${run.status().label()}">Running</span>
+        <form method="post" th:if="${run.running()}" th:action="@{/runs/{id}/stop(id=${run.id()})}">
+            <button class="danger">Stop</button>
+        </form>
+    </div>
+    <p class="problem" th:if="${run.detail()}" th:text="${run.detail()}">detail</p>
+    <dl class="card" style="margin-top: 16px">
         <dt th:unless="${run.job()}">Issue</dt>
         <dd th:unless="${run.job()}"><a th:href="${run.issueUrl()}" th:text="${run.target()}">owner/name#1</a>
             <span th:text="${run.issueTitle()}">title</span></dd>
@@ -20,14 +30,10 @@
         <dd th:if="${run.actedAs()}" th:text="${run.actedAs()}">you</dd>
         <dt>Started by</dt>
         <dd th:text="${run.startedBy()}">manual</dd>
-        <dt>Status</dt>
-        <dd><span class="status" th:classappend="'run-' + ${run.status().stored()}"
-                  th:text="${run.status().label()}">Running</span>
-            <span class="problem" th:if="${run.detail()}" th:text="${run.detail()}">detail</span></dd>
         <dt>Started</dt>
-        <dd th:text="${run.startedAt()}">time</dd>
+        <dd th:title="${run.startedAt()}" th:text="${@times.ago(run.startedAt())}">time</dd>
         <dt th:if="${run.finishedAt()}">Finished</dt>
-        <dd th:if="${run.finishedAt()}" th:text="${run.finishedAt()}">time</dd>
+        <dd th:if="${run.finishedAt()}" th:title="${run.finishedAt()}" th:text="${@times.ago(run.finishedAt())}">time</dd>
         <dt th:if="${run.branch()}">Branch</dt>
         <dd th:if="${run.branch()}" th:text="${run.branch()}">branch</dd>
         <dt th:if="${run.pullRequestUrl()}">Pull request</dt>
@@ -35,10 +41,6 @@
         <dt th:if="${run.commentUrl()}">Comment</dt>
         <dd th:if="${run.commentUrl()}"><a th:href="${run.commentUrl()}" th:text="${run.commentUrl()}">url</a></dd>
     </dl>
-
-    <form method="post" th:if="${run.running()}" th:action="@{/runs/{id}/stop(id=${run.id()})}">
-        <button>Stop</button>
-    </form>
 
     <th:block th:unless="${filed.isEmpty()}">
         <h2>Issues raised</h2>
