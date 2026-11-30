@@ -7,12 +7,12 @@ A local web UI and daemon for managing, scheduling and running Claude Code skill
 - [`docs/brief.md`](docs/brief.md): what we are building, the design decisions, and the build order.
 - [`CLAUDE.md`](CLAUDE.md): stack and conventions for Claude Code sessions in this repo.
 
-Status: slices 1 to 5 are built (projects, repos, skill library, runs on issues, jobs). Next is slice 6, agents on a schedule, in the brief.
+Status: slices 1 to 6 are built (projects, repos, skill library, runs, jobs, agents). Next is slice 7, the poller, in the brief.
 
 ## Running
 
 ```bash
-mvn spring-boot:run
+mvn -q -DskipTests package && java -jar target/shiftlead-0.1.0-SNAPSHOT.jar
 ```
 
 Then open <http://127.0.0.1:8080>. State lives in `data/shiftlead.db`. Test with `mvn test`.
@@ -51,3 +51,12 @@ Runs need Docker. The first run builds the `shiftlead-agent` image, which takes 
 - **As a job:** leave the issue empty and pick a repo, and optionally a branch. A job has no issue; whatever it finds it raises as new issues, labelled `shiftlead`.
 
 Each run keeps its files under `data/runs/<id>/`: the prompt the agent was given, the skill, the clone it worked in, the issue drafts it left, a readable `log.txt` and the raw `events.jsonl`.
+
+## Agents
+
+An agent is a skill put to work in a project. Open a project and follow "Agents".
+
+- **On a schedule:** pick a skill, a repo and a cron expression such as `0 6 * * 1` (Mondays at 06:00, this Mac's time). The agent runs as a job and raises issues for what it finds. At most two runs go at once; the rest wait their turn. An agent that fails three times in a row switches itself off and says why.
+- **On issues in a board column:** connect the project's GitHub Projects board on the project page first; the token needs **Projects: Read-only** under Organization permissions. These agents are not active yet and can be run by hand on an issue.
+
+Every agent has a "Run now" button that uses its own settings.
