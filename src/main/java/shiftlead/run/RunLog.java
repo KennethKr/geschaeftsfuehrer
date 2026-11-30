@@ -37,7 +37,8 @@ public class RunLog {
     private final Map<Long, Live> live = new ConcurrentHashMap<>();
 
     RunLog(@Value("${shiftlead.data-dir}") Path dataDir) {
-        this.runsDir = dataDir.resolve("runs");
+        // Absolute, because these paths are handed to docker, which reads a relative one as a volume name.
+        this.runsDir = dataDir.toAbsolutePath().resolve("runs");
     }
 
     /** Everything that belongs to one run lives here. */

@@ -54,6 +54,15 @@ class RunLogTest {
     }
 
     @Test
+    void aRunsDirectoryIsAbsoluteEvenWhenTheDataDirIsNot() {
+        // Docker reads a relative path in --volume as the name of a volume, not as a folder.
+        RunLog relative = new RunLog(Path.of("target/relative-data-dir"));
+
+        assertThat(relative.directory(7)).isAbsolute()
+                .isEqualTo(Path.of("target/relative-data-dir/runs/7").toAbsolutePath());
+    }
+
+    @Test
     void aRunWithoutALogReadsAsEmpty() {
         assertThat(log.read(99)).isEmpty();
     }

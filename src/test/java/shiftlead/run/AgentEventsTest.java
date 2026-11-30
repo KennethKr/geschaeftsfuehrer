@@ -49,8 +49,18 @@ class AgentEventsTest {
 
     @Test
     void linesThatAreNotEventsAreSkipped() {
-        assertThat(List.of("", "   ", "{\"type\":\"assist", "not json", "[1,2]", "42", "{\"type\":\"mystery\"}", "{}"))
+        assertThat(List.of("", "   ", "{\"type\":\"assist", "  {\"type\":", "{\"type\":\"mystery\"}", "{}"))
                 .allSatisfy(line -> assertThat(AgentEvents.read(line)).isEqualTo(new AgentEvent(List.of(), Optional.empty())));
+    }
+
+    @Test
+    void plainTextIsShownAsItIsBecauseItIsUsuallyTheReasonARunCouldNotStart() {
+        String dockerError = "docker: Error response from daemon: invalid volume name";
+
+        assertThat(AgentEvents.read(dockerError)).isEqualTo(new AgentEvent(List.of(dockerError), Optional.empty()));
+        assertThat(AgentEvents.read("  Run 'docker run --help' for more information  ").lines())
+                .containsExactly("Run 'docker run --help' for more information");
+        assertThat(AgentEvents.read("[1,2]").lines()).containsExactly("[1,2]");
     }
 
     @Test

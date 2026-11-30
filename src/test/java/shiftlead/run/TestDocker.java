@@ -32,6 +32,7 @@ public final class TestDocker {
                         case "$*" in *--privileged*) [ -f "$D/firewall-fails" ] && exit 1; exit 0 ;; esac
                         printf '%%s' "$CLAUDE_CODE_OAUTH_TOKEN" > "$D/token-seen"
                         while [ $# -gt 0 ]; do
+                          if [ "$1" = --volume ]; then case "$2" in /*) ;; *) echo "docker: Error response from daemon: \"${2%%%%:*}\" includes invalid characters for a local volume name. If you intended to pass a host directory, use absolute path"; exit 125 ;; esac; fi
                           case "$2" in *:/repo) REPO="${2%%:/repo}" ;; *:/shiftlead:ro) INPUT="${2%%:/shiftlead:ro}" ;; *:/home/agent/.claude/skills:ro) SKILLS="${2%%:/home/agent/.claude/skills:ro}" ;; *:/shiftlead-issues) ISSUES="${2%%:/shiftlead-issues}" ;; esac
                           shift
                         done

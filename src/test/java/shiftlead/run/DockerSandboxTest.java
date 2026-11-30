@@ -105,6 +105,16 @@ class DockerSandboxTest {
     }
 
     @Test
+    void theStandInRefusesRelativeFoldersLikeRealDockerDoes() throws Exception {
+        Job relative = new Job(7, DockerSandbox.DEFAULT_IMAGE, Path.of("data/runs/7/repo"), job.input(), job.skills(), job.issues());
+
+        Exit exit = sandbox(GENEROUS).run(relative, printed::add, () -> false);
+
+        assertThat(exit).isEqualTo(new Exit(End.EXITED, 125));
+        assertThat(printed).singleElement().asString().contains("use absolute path");
+    }
+
+    @Test
     void withoutAClaudeTokenNothingIsStarted() {
         DockerSandbox tokenless = new DockerSandbox(docker.command(), temp.resolve("data"), Optional::empty, GENEROUS);
 

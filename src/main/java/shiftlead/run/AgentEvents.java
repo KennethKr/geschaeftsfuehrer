@@ -10,8 +10,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Reads the Claude CLI's stream-json output. Lines can arrive truncated or interleaved,
- * so anything that does not parse is skipped, and the outcome comes from the result
- * event's {@code is_error}, never from its wording or subtype.
+ * so an event that does not parse is skipped, and the outcome comes from the result
+ * event's {@code is_error}, never from its wording or subtype. Plain text is passed on.
  */
 public final class AgentEvents {
 
@@ -23,7 +23,15 @@ public final class AgentEvents {
     private AgentEvents() {}
 
     public static AgentEvent read(String line) {
-        return parsed(line).map(AgentEvents::read).orElse(AgentEvent.NOTHING);
+        String text = line.strip();
+        if (text.isEmpty()) {
+            return AgentEvent.NOTHING;
+        }
+        if (!text.startsWith("{")) {
+            // Not an event at all: docker or the CLI saying why it could not start. Show it as it is.
+            return new AgentEvent(List.of(text), Optional.empty());
+        }
+        return parsed(text).map(AgentEvents::read).orElse(AgentEvent.NOTHING);
     }
 
     /** The line as a JSON object, if it is one. */
