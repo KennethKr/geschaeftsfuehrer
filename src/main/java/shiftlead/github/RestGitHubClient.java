@@ -70,20 +70,9 @@ public class RestGitHubClient implements GitHubClient {
 
     @Override
     public GitHubResult<List<IssueComment>> listComments(RepoRef ref, int number) {
-        List<IssueComment> comments = new ArrayList<>();
-        for (int page = 1; page <= MAX_PAGES; page++) {
-            GitHubResult<List<IssueComment>> result = call(HttpMethod.GET,
-                    repoPath(ref) + "/issues/" + number + "/comments?per_page=" + PAGE_SIZE + "&page=" + page, null,
-                    200, new ParameterizedTypeReference<List<CommentJson>>() {}, CommentJson::toComments);
-            if (!(result instanceof GitHubResult.Ok<List<IssueComment>> ok)) {
-                return result;
-            }
-            comments.addAll(ok.value());
-            if (ok.value().size() < PAGE_SIZE) {
-                break;
-            }
-        }
-        return new GitHubResult.Ok<>(List.copyOf(comments));
+        return pages(page -> call(HttpMethod.GET,
+                repoPath(ref) + "/issues/" + number + "/comments?per_page=" + PAGE_SIZE + "&page=" + page, null,
+                200, new ParameterizedTypeReference<List<CommentJson>>() {}, CommentJson::toComments));
     }
 
     @Override
@@ -120,24 +109,113 @@ public class RestGitHubClient implements GitHubClient {
                 null, 200, new ParameterizedTypeReference<List<FiledJson>>() {}, FiledJson::toFiled);
     }
 
+    private static final String BOARD_OWNER = "query($owner: String!, $number: Int!%s) { %s(login: $owner) {"
+            + " projectV2(number: $number) { id field(name: \"Status\") {"
+            + " ... on ProjectV2SingleSelectField { id options { id name } } }%s } } }";
+    private static final String ITEMS = " items(first: 100, after: $after) { pageInfo { hasNextPage endCursor }"
+            + " nodes { id content { __typename ... on Issue { number repository { nameWithOwner } } }"
+            + " fieldValueByName(name: \"Status\") {"
+            + " ... on ProjectV2ItemFieldSingleSelectValue { name updatedAt } } } }";
+    private static final String MOVE = "mutation($board: ID!, $item: ID!, $field: ID!, $option: String!) {"
+            + " updateProjectV2ItemFieldValue(input: { projectId: $board, itemId: $item, fieldId: $field,"
+            + " value: { singleSelectOptionId: $option } }) { projectV2Item { id } } }";
+
     /** Boards are only reachable through GitHub's GraphQL API. */
     @Override
     public GitHubResult<List<String>> boardColumns(BoardRef board) {
-        String owner = board.organisation() ? "organization" : "user";
-        String query = "query($owner: String!, $number: Int!) { " + owner + "(login: $owner) {"
-                + " projectV2(number: $number) { field(name: \"Status\") {"
-                + " ... on ProjectV2SingleSelectField { options { name } } } } } }";
-        Map<String, Object> body = Map.of("query", query,
-                "variables", Map.of("owner", board.owner(), "number", board.number()));
-        GitHubResult<Optional<List<String>>> columns = call(HttpMethod.POST, "/graphql", body, 200,
-                new ParameterizedTypeReference<BoardJson>() {}, BoardJson::columns);
-        return switch (columns) {
-            // GraphQL answers 200 even when the board is missing or the token may not see it.
-            case GitHubResult.Ok<Optional<List<String>>> ok -> ok.value()
-                    .<GitHubResult<List<String>>>map(GitHubResult.Ok::new)
-                    .orElseGet(() -> failed(Failure.NOT_FOUND));
-            case GitHubResult.Failed<Optional<List<String>>> failed -> failed(failed.failure());
-        };
+        return graphql(boardQuery(board, false), boardVariables(board, null), Failure.NOT_FOUND,
+                new ParameterizedTypeReference<GraphQlJson<BoardData>>() {},
+                data -> data.board().map(json -> json.columns().stream().map(Board.Column::name).toList()));
+    }
+
+    @Override
+    public GitHubResult<Board> board(BoardRef board) {
+        List<Board.Item> items = new ArrayList<>();
+        String after = null;
+        for (int page = 1; ; page++) {
+            GitHubResult<BoardJson> result = graphql(boardQuery(board, true), boardVariables(board, after),
+                    Failure.NOT_FOUND, new ParameterizedTypeReference<GraphQlJson<BoardData>>() {}, BoardData::board);
+            if (!(result instanceof GitHubResult.Ok<BoardJson> ok)) {
+                return failed(((GitHubResult.Failed<BoardJson>) result).failure());
+            }
+            BoardJson json = ok.value();
+            Optional<List<Board.Item>> found = json.issues();
+            if (found.isEmpty()) {
+                return failed(Failure.UNREACHABLE);
+            }
+            items.addAll(found.get());
+            after = json.nextPage();
+            if (after == null || page == MAX_PAGES) {
+                return new GitHubResult.Ok<>(new Board(json.id(), json.statusFieldId(), json.columns(),
+                        List.copyOf(items)));
+            }
+        }
+    }
+
+    @Override
+    public GitHubResult<String> moveItem(Board board, String itemId, Board.Column column) {
+        Map<String, Object> variables = Map.of("board", board.id(), "item", itemId,
+                "field", board.statusFieldId(), "option", column.id());
+        return graphql(MOVE, variables, Failure.UNAUTHORISED,
+                new ParameterizedTypeReference<GraphQlJson<MoveData>>() {}, MoveData::itemId);
+    }
+
+    @Override
+    public GitHubResult<List<RepoComment>> commentsSince(RepoRef ref, String since) {
+        return pages(page -> call(HttpMethod.GET, repoPath(ref) + "/issues/comments?since=" + since
+                        + "&sort=created&direction=asc&per_page=" + PAGE_SIZE + "&page=" + page, null,
+                200, new ParameterizedTypeReference<List<RepoCommentJson>>() {}, RepoCommentJson::toComments));
+    }
+
+    /** Reads a REST list page by page until a page comes back short, or the page limit is reached. */
+    private static <T> GitHubResult<List<T>> pages(Function<Integer, GitHubResult<List<T>>> fetch) {
+        List<T> all = new ArrayList<>();
+        for (int page = 1; page <= MAX_PAGES; page++) {
+            GitHubResult<List<T>> result = fetch.apply(page);
+            if (!(result instanceof GitHubResult.Ok<List<T>> ok)) {
+                return result;
+            }
+            all.addAll(ok.value());
+            if (ok.value().size() < PAGE_SIZE) {
+                break;
+            }
+        }
+        return new GitHubResult.Ok<>(List.copyOf(all));
+    }
+
+    private static String boardQuery(BoardRef board, boolean withItems) {
+        return BOARD_OWNER.formatted(withItems ? ", $after: String" : "",
+                board.organisation() ? "organization" : "user", withItems ? ITEMS : "");
+    }
+
+    private static Map<String, Object> boardVariables(BoardRef board, String after) {
+        Map<String, Object> variables = new java.util.HashMap<>();
+        variables.put("owner", board.owner());
+        variables.put("number", board.number());
+        variables.put("after", after);
+        return variables;
+    }
+
+    /**
+     * One GraphQL call. GraphQL answers 200 even when it refuses, so a missing answer is read from
+     * the body: {@code whenRefused} says what that means for this call.
+     */
+    private <D, T> GitHubResult<T> graphql(String query, Map<String, Object> variables, Failure whenRefused,
+            ParameterizedTypeReference<GraphQlJson<D>> json, Function<D, Optional<T>> pick) {
+        Map<String, Object> body = new java.util.HashMap<>();
+        body.put("query", query);
+        body.put("variables", variables);
+        GitHubResult<GraphQlJson<D>> answer = call(HttpMethod.POST, "/graphql", body, 200, json, Optional::of);
+        if (!(answer instanceof GitHubResult.Ok<GraphQlJson<D>> ok)) {
+            return failed(((GitHubResult.Failed<GraphQlJson<D>>) answer).failure());
+        }
+        try {
+            Optional<T> picked = Optional.ofNullable(ok.value().data()).flatMap(pick);
+            return picked.<GitHubResult<T>>map(GitHubResult.Ok::new)
+                    .orElseGet(() -> failed(ok.value().rateLimited() ? Failure.RATE_LIMITED : whenRefused));
+        } catch (IllegalStateException malformed) {
+            return failed(Failure.UNREACHABLE);
+        }
     }
 
     private static String repoPath(RepoRef ref) {
@@ -250,36 +328,153 @@ public class RestGitHubClient implements GitHubClient {
         }
     }
 
+    /** The envelope every GraphQL answer comes in. */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record BoardJson(Data data) {
+    private record GraphQlJson<D>(D data, List<ErrorJson> errors) {
 
         @JsonIgnoreProperties(ignoreUnknown = true)
-        private record Data(Owner organization, Owner user) {}
+        private record ErrorJson(String type) {}
+
+        boolean rateLimited() {
+            return errors != null && errors.stream().anyMatch(error -> "RATE_LIMITED".equals(error.type()));
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record BoardData(BoardOwner organization, BoardOwner user) {
 
         @JsonIgnoreProperties(ignoreUnknown = true)
-        private record Owner(@JsonProperty("projectV2") Board board) {}
+        private record BoardOwner(@JsonProperty("projectV2") BoardJson board) {}
+
+        /** Empty when GitHub shows no such board. */
+        Optional<BoardJson> board() {
+            BoardOwner owner = organization != null ? organization : user;
+            return Optional.ofNullable(owner).map(BoardOwner::board);
+        }
+    }
+
+    /** A part of a GraphQL answer that is not shaped like GitHub's. */
+    private static <T> T required(T value) {
+        if (value == null) {
+            throw new IllegalStateException("GitHub's answer lacks a field Shiftlead relies on");
+        }
+        return value;
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record BoardJson(String id, Field field, Items items) {
 
         @JsonIgnoreProperties(ignoreUnknown = true)
-        private record Board(Field field) {}
+        private record Field(String id, List<Option> options) {}
 
         @JsonIgnoreProperties(ignoreUnknown = true)
-        private record Field(List<Option> options) {}
+        private record Option(String id, String name) {}
 
         @JsonIgnoreProperties(ignoreUnknown = true)
-        private record Option(String name) {}
+        private record Items(PageInfo pageInfo, List<ItemJson> nodes) {}
 
-        /** Empty inside when GitHub shows no such board; empty outside when an option has no name. */
-        Optional<Optional<List<String>>> columns() {
-            Owner owner = data == null ? null : data.organization() != null ? data.organization() : data.user();
-            if (owner == null || owner.board() == null) {
-                return Optional.of(Optional.empty());
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        private record PageInfo(Boolean hasNextPage, String endCursor) {}
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        private record ItemJson(String id, Content content, Status fieldValueByName) {}
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        private record Content(@JsonProperty("__typename") String type, Integer number, Repository repository) {}
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        private record Repository(String nameWithOwner) {}
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        private record Status(String name, String updatedAt) {}
+
+        String statusFieldId() {
+            return field == null ? null : field.id();
+        }
+
+        /** The Status field's options in board order; none when the board has no Status field. */
+        List<Board.Column> columns() {
+            if (field == null || field.options() == null) {
+                return List.of();
             }
-            Field status = owner.board().field();
-            if (status == null || status.options() == null) {
-                return Optional.of(Optional.of(List.of()));
+            return field.options().stream()
+                    .map(option -> new Board.Column(option.id(), required(option.name()))).toList();
+        }
+
+        /** The issues on this page; empty when an item is not shaped like GitHub's. */
+        Optional<List<Board.Item>> issues() {
+            if (items == null || items.nodes() == null) {
+                return Optional.empty();
             }
-            List<String> names = status.options().stream().map(Option::name).toList();
-            return names.contains(null) ? Optional.empty() : Optional.of(Optional.of(names));
+            List<Board.Item> issues = new ArrayList<>();
+            for (ItemJson item : items.nodes()) {
+                Content content = item.content();
+                // Anything else is a pull request, a draft, or something the token may not see.
+                if (content != null && "Issue".equals(content.type())) {
+                    Optional<Board.Item> issue = issue(item, content);
+                    if (issue.isEmpty()) {
+                        return Optional.empty();
+                    }
+                    issues.add(issue.get());
+                }
+            }
+            return Optional.of(issues);
+        }
+
+        /** Empty when the item is not shaped like GitHub's. */
+        private static Optional<Board.Item> issue(ItemJson item, Content content) {
+            Optional<RepoRef> repo = Optional.ofNullable(content.repository())
+                    .map(Repository::nameWithOwner).flatMap(RepoRef::parse);
+            if (!present(item.id(), content.number()) || repo.isEmpty()) {
+                return Optional.empty();
+            }
+            Status status = item.fieldValueByName();
+            boolean placed = status != null && status.name() != null;
+            return Optional.of(new Board.Item(item.id(), repo.get(), content.number(),
+                    placed ? status.name() : null, placed ? status.updatedAt() : null));
+        }
+
+        /** Where the next page starts, or null on the last page. */
+        String nextPage() {
+            PageInfo page = items.pageInfo();
+            return page != null && Boolean.TRUE.equals(page.hasNextPage()) ? page.endCursor() : null;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record MoveData(@JsonProperty("updateProjectV2ItemFieldValue") Moved moved) {
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        private record Moved(@JsonProperty("projectV2Item") MovedItem item) {}
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        private record MovedItem(String id) {}
+
+        Optional<String> itemId() {
+            return Optional.ofNullable(moved).map(Moved::item).map(MovedItem::id);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record RepoCommentJson(Long id, @JsonProperty("issue_url") String issueUrl, UserJson user,
+            @JsonProperty("author_association") String authorAssociation, String body,
+            @JsonProperty("created_at") String createdAt) {
+
+        static Optional<List<RepoComment>> toComments(List<RepoCommentJson> page) {
+            List<RepoComment> comments = new ArrayList<>();
+            for (RepoCommentJson json : page) {
+                if (!present(json.id, json.issueUrl, json.user, json.authorAssociation, json.createdAt)
+                        || json.user.login() == null) {
+                    return Optional.empty();
+                }
+                String number = json.issueUrl.substring(json.issueUrl.lastIndexOf('/') + 1);
+                if (!number.matches("[1-9][0-9]{0,8}")) {
+                    return Optional.empty();
+                }
+                comments.add(new RepoComment(json.id, Integer.parseInt(number), json.user.login(),
+                        json.authorAssociation, Objects.requireNonNullElse(json.body, ""), json.createdAt));
+            }
+            return Optional.of(comments);
         }
     }
 

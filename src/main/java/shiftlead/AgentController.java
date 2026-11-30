@@ -3,7 +3,9 @@ package shiftlead;
 import static shiftlead.Pages.existing;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -13,6 +15,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,8 +34,12 @@ class AgentController {
     private static final String LIST = "agents";
     private static final String EDITOR = "agent";
 
-    /** One line of the agents list: the agent and what there is to say about it right now. */
-    record Row(Agent agent, String when, String next, Run last, boolean waiting) {}
+    /**
+     * One line of the agents list: the agent and what there is to say about it right now.
+     *
+     * @param inColumn how many issues sit in the agent's column; 0 for a scheduled agent
+     */
+    record Row(Agent agent, String when, String next, Run last, boolean waiting, int inColumn) {}
 
     private final ProjectStore projects;
     private final SkillStore skills;
@@ -41,10 +48,12 @@ class AgentController {
     private final AgentStarter starter;
     private final AgentClock agentClock;
     private final GitHubClient github;
+    private final BoardStore board;
+    private final BoardWatcher watcher;
     private final Clock clock;
 
     AgentController(ProjectStore projects, SkillStore skills, AgentStore agents, RunStore runs, AgentStarter starter,
-            AgentClock agentClock, GitHubClient github, Clock clock) {
+            AgentClock agentClock, GitHubClient github, BoardStore board, BoardWatcher watcher, Clock clock) {
         this.projects = projects;
         this.skills = skills;
         this.agents = agents;
@@ -52,7 +61,36 @@ class AgentController {
         this.starter = starter;
         this.agentClock = agentClock;
         this.github = github;
+        this.board = board;
+        this.watcher = watcher;
         this.clock = clock;
+    }
+
+    /** The trail: what Shiftlead noticed on the board and in comments, and what it did about it. */
+    @GetMapping("/projects/{projectId}/activity")
+    String activity(@PathVariable long projectId, Model model) {
+        Project project = existing(projects.project(projectId));
+        model.addAttribute("project", project);
+        model.addAttribute("events", board.events(projectId));
+        model.addAttribute("problem", watcher.problem(projectId).orElse(null));
+        return "activity";
+    }
+
+    /** Runs a column agent on every issue already in its column, two at a time. */
+    @PostMapping("/agents/{agentId}/run-all")
+    String runAll(@PathVariable long agentId) {
+        Agent agent = existing(agents.agent(agentId));
+        if (!agent.scheduled()) {
+            Instant now = clock.instant();
+            for (BoardStore.Item item : board.itemsIn(agent.projectId(), agent.boardColumn())) {
+                board.record(agent.projectId(), item.repoId(), item.issueNumber(), BoardWatcher.ALL,
+                                item.itemId() + "|" + now, "Asked to run " + agent.name() + " on the whole column",
+                                now.toString(), "")
+                        .ifPresent(event -> board.wakeNow(event, agent, item.repoId(), item.issueNumber(), now));
+            }
+            watcher.startDue(now);
+        }
+        return toList(agent.projectId());
     }
 
     @GetMapping("/projects/{projectId}/agents")
@@ -61,11 +99,12 @@ class AgentController {
     }
 
     @PostMapping("/projects/{projectId}/agents")
-    String create(@PathVariable long projectId, @RequestParam Map<String, String> typed, Model model,
+    String create(@PathVariable long projectId, @RequestParam MultiValueMap<String, String> typed, Model model,
             HttpServletResponse response) {
         Project project = existing(projects.project(projectId));
         AgentForm form = form(typed);
-        Map<String, String> problems = save(project, form, saved -> agents.create(projectId, saved, clock.instant()));
+        Map<String, String> problems = save(project, null, form,
+                saved -> agents.create(projectId, saved, clock.instant()));
         if (problems.isEmpty()) {
             return toList(projectId);
         }
@@ -76,15 +115,15 @@ class AgentController {
     @GetMapping("/agents/{agentId}")
     String edit(@PathVariable long agentId, Model model) {
         Agent agent = existing(agents.agent(agentId));
-        return editor(agent, agent.form(), Map.of(), model);
+        return editor(agent, agent.form().withRules(board.rules(agentId)), Map.of(), model);
     }
 
     @PostMapping("/agents/{agentId}")
-    String update(@PathVariable long agentId, @RequestParam Map<String, String> typed, Model model,
+    String update(@PathVariable long agentId, @RequestParam MultiValueMap<String, String> typed, Model model,
             HttpServletResponse response) {
         Agent agent = existing(agents.agent(agentId));
         AgentForm form = form(typed);
-        Map<String, String> problems = save(existing(projects.project(agent.projectId())), form,
+        Map<String, String> problems = save(existing(projects.project(agent.projectId())), agent, form,
                 saved -> agents.update(agentId, saved, clock.instant()));
         if (problems.isEmpty()) {
             return toList(agent.projectId());
@@ -124,11 +163,21 @@ class AgentController {
         }
     }
 
-    private static AgentForm form(Map<String, String> typed) {
-        return new AgentForm(typed.getOrDefault("name", ""), id(typed.get("skill")),
-                typed.getOrDefault("instructions", ""), typed.getOrDefault("model", ""),
-                typed.getOrDefault("kind", ""), id(typed.get("repo")), typed.getOrDefault("branch", ""),
-                typed.getOrDefault("cron", ""), typed.getOrDefault("boardColumn", ""));
+    private static AgentForm form(MultiValueMap<String, String> typed) {
+        List<String> statuses = typed.getOrDefault("ruleStatus", List.of());
+        List<String> columns = typed.getOrDefault("ruleColumn", List.of());
+        List<AgentForm.Rule> rules = new ArrayList<>();
+        for (int row = 0; row < Math.min(statuses.size(), AgentForm.RULE_ROWS); row++) {
+            rules.add(new AgentForm.Rule(statuses.get(row), row < columns.size() ? columns.get(row) : ""));
+        }
+        return new AgentForm(one(typed, "name"), id(typed.getFirst("skill")), one(typed, "instructions"),
+                one(typed, "model"), one(typed, "kind"), id(typed.getFirst("repo")), one(typed, "branch"),
+                one(typed, "cron"), one(typed, "boardColumn"), rules);
+    }
+
+    private static String one(MultiValueMap<String, String> typed, String field) {
+        String value = typed.getFirst(field);
+        return value == null ? "" : value;
     }
 
     private static Long id(String typed) {
@@ -139,19 +188,31 @@ class AgentController {
         }
     }
 
-    /** Saves a form that has no problems and whose name is free; otherwise answers what is wrong. */
-    private Map<String, String> save(Project project, AgentForm form, Predicate<AgentForm> saved) {
-        Map<String, String> problems = form.problems(choices(project));
-        if (problems.isEmpty() && !saved.test(form)) {
+    /**
+     * Saves a form that has no problems and whose name is free, with its rules; otherwise answers what is wrong.
+     *
+     * @param editing the agent being changed, or null for a new one
+     */
+    private Map<String, String> save(Project project, Agent editing, AgentForm form, Predicate<AgentForm> saved) {
+        Map<String, String> problems = form.problems(choices(project, editing));
+        if (!problems.isEmpty()) {
+            return problems;
+        }
+        if (!saved.test(form)) {
             return Map.of("name", "This project already has an agent called \"" + form.name() + "\".");
         }
-        return problems;
+        agents.named(project.id(), form.name()).ifPresent(agent ->
+                board.rules(agent.id(), form.scheduled() ? Map.of() : form.rulesByStatus()));
+        return Map.of();
     }
 
-    private AgentForm.Choices choices(Project project) {
+    private AgentForm.Choices choices(Project project, Agent editing) {
         Set<Long> skillIds = skills.skills().stream().map(Skill::id).collect(Collectors.toSet());
         Set<Long> repoIds = projects.reposOf(project.id()).stream().map(Repo::id).collect(Collectors.toSet());
-        return new AgentForm.Choices(skillIds, repoIds, columns(project).map(Columns::names));
+        Set<String> taken = agents.agentsOf(project.id()).stream()
+                .filter(other -> !other.scheduled() && (editing == null || other.id() != editing.id()))
+                .map(Agent::boardColumn).collect(Collectors.toSet());
+        return new AgentForm.Choices(skillIds, repoIds, columns(project).map(Columns::names), taken);
     }
 
     /** The board's columns, or why they could not be read. Empty when the project has no board. */
@@ -196,15 +257,26 @@ class AgentController {
         String when = agent.scheduled()
                 ? agent.cron() + " on " + agent.repo() + (agent.branch() == null ? "" : "@" + agent.branch())
                 : "issues in \"" + agent.boardColumn() + "\"";
-        String next = !agent.scheduled()
-                ? "Not active yet: starts working when Shiftlead can watch the board."
-                : !agent.enabled()
-                        ? "Switched off."
-                        : AgentSchedule.parse(agent.cron())
-                                .flatMap(cron -> AgentSchedule.next(cron, now, 1).stream().findFirst())
-                                .map(moment -> "Next: " + AgentSchedule.inWords(moment))
-                                .orElse("Never comes round.");
-        return new Row(agent, when, next, runs.lastOf(agent.id()).orElse(null), agentClock.isWaiting(agent.id()));
+        return new Row(agent, when, status(agent, now), runs.lastOf(agent.id()).orElse(null),
+                agentClock.isWaiting(agent.id()),
+                agent.scheduled() ? 0 : board.itemsIn(agent.projectId(), agent.boardColumn()).size());
+    }
+
+    /** What the agent is doing, or will do next, in a few words. */
+    private String status(Agent agent, ZonedDateTime now) {
+        if (!agent.enabled()) {
+            return "Switched off.";
+        }
+        if (agent.scheduled()) {
+            return AgentSchedule.parse(agent.cron())
+                    .flatMap(cron -> AgentSchedule.next(cron, now, 1).stream().findFirst())
+                    .map(moment -> "Next: " + AgentSchedule.inWords(moment))
+                    .orElse("Never comes round.");
+        }
+        String waitingOn = board.wakes().stream().filter(wake -> wake.agentId() == agent.id())
+                .map(wake -> "#" + wake.issueNumber()).collect(Collectors.joining(", "));
+        return watcher.problem(agent.projectId())
+                .orElse(waitingOn.isEmpty() ? "Watching the board." : "About to run on " + waitingOn + ".");
     }
 
     private static String toList(long projectId) {

@@ -27,6 +27,8 @@ fieldset { margin-top: 1rem; border: 1px solid color-mix(in srgb, currentColor 1
 textarea.short { min-height: 8rem; }
 .fields select { display: block; margin-top: .25rem; }
 .fields input[type=radio] { display: inline; width: auto; margin: 0 .25rem 0 0; }
+.fields label.plain { display: inline; margin: 0 .75rem 0 0; }
+.fields label.plain input, .fields label.plain select { display: inline; width: 12rem; }
 .hint { font-size: .85rem; opacity: .7; }
 .tag { font-size: .8rem; padding: 0 .4rem; border: 1px solid currentColor; border-radius: 1rem; opacity: .7; }
 .status { font-size: .9rem; opacity: .8; }

@@ -509,12 +509,14 @@ class AgentsTest extends AppTestBase {
     shiftlead.run.RunStore runStore;
     @Autowired
     AgentStarter agentStarter;
+    @Autowired
+    BoardWatcher watcher;
 
     @Test
     void theClockHoldsOffJustAfterStartUpAndThenMakesUpForWhatWasMissed() throws Exception {
         createSweep("Sweep", MONDAYS);
         HandClock time = new HandClock(monday.minusMinutes(1).toInstant());
-        AgentClock justStarted = new AgentClock(agentStore, runStore, agentStarter, time, 2,
+        AgentClock justStarted = new AgentClock(agentStore, runStore, agentStarter, watcher, time, 2,
                 java.time.Duration.ofHours(24), java.time.Duration.ofMinutes(2), true);
 
         time.now = monday.toInstant();
@@ -532,7 +534,7 @@ class AgentsTest extends AppTestBase {
     void aClockThatIsSwitchedOffNeverStartsAnything() {
         createSweep("Sweep", MONDAYS);
         HandClock time = new HandClock(monday.plusMinutes(5).toInstant());
-        AgentClock off = new AgentClock(agentStore, runStore, agentStarter, time, 2,
+        AgentClock off = new AgentClock(agentStore, runStore, agentStarter, watcher, time, 2,
                 java.time.Duration.ofHours(24), java.time.Duration.ZERO, false);
 
         off.everyMinute();
@@ -599,7 +601,7 @@ class AgentsTest extends AppTestBase {
     }
 
     @Test
-    void aStateAgentChoosesOneOfTheBoardsRealColumnsAndIsMarkedNotActiveYet() {
+    void aStateAgentChoosesOneOfTheBoardsRealColumnsAndSaysItIsWatching() {
         post(project + "/board", "board", BOARD_URL);
         assertThat(get(agents).body()).contains(">Todo</option>").contains(">Ready for review</option>");
 
@@ -611,7 +613,7 @@ class AgentsTest extends AppTestBase {
         assertThat(created.body())
                 .contains(">Triage<")
                 .contains("issues in &quot;Ready for review&quot;")
-                .contains("Not active yet: starts working when Shiftlead can watch the board.")
+                .contains("Watching the board.")
                 .contains("placeholder=\"GitHub issue URL\"");
         assertThat(get("/agents/" + agentId("Triage")).body()).containsPattern("value=\"Ready for review\"[^>]*selected");
     }

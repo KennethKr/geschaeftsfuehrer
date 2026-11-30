@@ -1,0 +1,150 @@
+{
+  "data": {
+    "organization": {
+      "projectV2": {
+        "id": "PVT_board7",
+        "title": "Web shop board",
+        "field": {
+          "id": "PVTSSF_status",
+          "options": [
+            {
+              "id": "opt_backlog",
+              "name": "Backlog"
+            },
+            {
+              "id": "opt_ready",
+              "name": "Ready"
+            },
+            {
+              "id": "opt_in_progress",
+              "name": "In progress"
+            },
+            {
+              "id": "opt_in_review",
+              "name": "In review"
+            },
+            {
+              "id": "opt_done",
+              "name": "Done"
+            }
+          ]
+        },
+        "items": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpKqMDAwMDAwMDEuMM4TPrNb"
+          },
+          "nodes": [
+            {
+              "id": "PVTI_item1",
+              "type": "ISSUE",
+              "updatedAt": "2026-11-30T06:53:43Z",
+              "content": {
+                "__typename": "Issue",
+                "number": 42,
+                "state": "OPEN",
+                "updatedAt": "2026-11-30T06:53:43Z",
+                "repository": {
+                  "nameWithOwner": "octocat/Hello-World"
+                }
+              },
+              "fieldValueByName": {
+                "__typename": "ProjectV2ItemFieldSingleSelectValue",
+                "name": "Backlog",
+                "optionId": "opt_backlog",
+                "updatedAt": "2026-11-30T06:53:43Z"
+              }
+            },
+            {
+              "id": "PVTI_item2",
+              "type": "ISSUE",
+              "updatedAt": "2026-11-29T10:00:00Z",
+              "content": {
+                "__typename": "Issue",
+                "number": 43,
+                "state": "OPEN",
+                "updatedAt": "2026-11-29T10:00:00Z",
+                "repository": {
+                  "nameWithOwner": "octocat/Hello-World"
+                }
+              },
+              "fieldValueByName": {
+                "__typename": "ProjectV2ItemFieldSingleSelectValue",
+                "name": "Ready",
+                "optionId": "opt_ready",
+                "updatedAt": "2026-11-29T10:00:00Z"
+              }
+            },
+            {
+              "id": "PVTI_item3",
+              "type": "ISSUE",
+              "updatedAt": "2026-11-28T10:00:00Z",
+              "content": {
+                "__typename": "Issue",
+                "number": 44,
+                "state": "OPEN",
+                "updatedAt": "2026-11-28T10:00:00Z",
+                "repository": {
+                  "nameWithOwner": "octocat/Hello-World"
+                }
+              },
+              "fieldValueByName": null
+            },
+            {
+              "id": "PVTI_item4",
+              "type": "ISSUE",
+              "updatedAt": "2026-11-28T10:00:00Z",
+              "content": {
+                "__typename": "Issue",
+                "number": 7,
+                "state": "OPEN",
+                "updatedAt": "2026-11-28T10:00:00Z",
+                "repository": {
+                  "nameWithOwner": "someone/else"
+                }
+              },
+              "fieldValueByName": {
+                "__typename": "ProjectV2ItemFieldSingleSelectValue",
+                "name": "Ready",
+                "optionId": "opt_ready",
+                "updatedAt": "2026-11-28T10:00:00Z"
+              }
+            },
+            {
+              "id": "PVTI_item5",
+              "type": "PULL_REQUEST",
+              "updatedAt": "2026-11-28T10:00:00Z",
+              "content": {
+                "__typename": "PullRequest",
+                "number": 9,
+                "repository": {
+                  "nameWithOwner": "octocat/Hello-World"
+                }
+              },
+              "fieldValueByName": {
+                "__typename": "ProjectV2ItemFieldSingleSelectValue",
+                "name": "Ready",
+                "optionId": "opt_ready",
+                "updatedAt": "2026-11-28T10:00:00Z"
+              }
+            },
+            {
+              "id": "PVTI_item6",
+              "type": "DRAFT_ISSUE",
+              "updatedAt": "2026-11-28T10:00:00Z",
+              "content": {
+                "__typename": "DraftIssue"
+              },
+              "fieldValueByName": {
+                "__typename": "ProjectV2ItemFieldSingleSelectValue",
+                "name": "Ready",
+                "optionId": "opt_ready",
+                "updatedAt": "2026-11-28T10:00:00Z"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

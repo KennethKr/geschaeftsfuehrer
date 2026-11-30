@@ -431,6 +431,167 @@ class RestGitHubClientTest {
         assertThat(client.boardColumns(BOARD)).isEqualTo(failed(Failure.UNAUTHORISED));
     }
 
+    @Test
+    void readsABoardsIssuesWithTheColumnEachIsInAndLeavesOutEverythingElse() {
+        github.respond("POST", "/graphql", 200, Map.of(), GitHubStub.fixture("board-items.json"));
+
+        GitHubResult<Board> read = client.board(BOARD);
+
+        assertThat(read).isEqualTo(new Ok<>(new Board("PVT_board7", "PVTSSF_status",
+                List.of(new Board.Column("opt_backlog", "Backlog"), new Board.Column("opt_ready", "Ready"),
+                        new Board.Column("opt_in_progress", "In progress"), new Board.Column("opt_in_review", "In review"),
+                        new Board.Column("opt_done", "Done")),
+                List.of(new Board.Item("PVTI_item1", HELLO, 42, "Backlog", "2026-11-30T06:53:43Z"),
+                        new Board.Item("PVTI_item2", HELLO, 43, "Ready", "2026-11-29T10:00:00Z"),
+                        new Board.Item("PVTI_item3", HELLO, 44, null, null),
+                        new Board.Item("PVTI_item4", new RepoRef("someone", "else"), 7, "Ready", "2026-11-28T10:00:00Z")))));
+        assertThat(github.requests().get(0).body())
+                .contains("items(first: 100, after: $after)")
+                .contains("fieldValueByName(name: \\\"Status\\\")")
+                .contains("\"owner\":\"acme\"").contains("\"number\":7").contains("\"after\":null");
+    }
+
+    @Test
+    void findsAColumnByNameOnABoard() {
+        github.respond("POST", "/graphql", 200, Map.of(), GitHubStub.fixture("board-items.json"));
+        Board board = ((Ok<Board>) client.board(BOARD)).value();
+
+        assertThat(board.column("In review")).contains(new Board.Column("opt_in_review", "In review"));
+        assertThat(board.column("in review")).isEmpty();
+    }
+
+    @Test
+    void readsEveryPageOfABoard() {
+        String first = GitHubStub.fixture("board-items.json")
+                .replace("\"hasNextPage\": false", "\"hasNextPage\": true")
+                .replaceFirst("\"endCursor\": [^,}\\n]+", "\"endCursor\": \"cursor-2\"");
+        assertThat(first).contains("cursor-2").contains("\"hasNextPage\": true");
+        github.respond("POST", "/graphql", 200, Map.of(), first);
+
+        GitHubResult<Board> read = client.board(BOARD);
+
+        // The stub answers every page the same, so reading stops at the page limit.
+        assertThat(github.requests()).hasSize(20);
+        assertThat(github.requests().get(1).body()).contains("\"after\":\"cursor-2\"");
+        assertThat(((Ok<Board>) read).value().items()).hasSize(80);
+    }
+
+    @Test
+    void aBoardThatCannotBeShownOrIsMalformedFailsAsAWhole() {
+        github.respond("POST", "/graphql", 200, Map.of(), "{\"data\": {\"organization\": null}, \"errors\": [{\"type\": \"FORBIDDEN\"}]}");
+        assertThat(client.board(BOARD)).isEqualTo(failed(Failure.NOT_FOUND));
+
+        github.respond("POST", "/graphql", 200, Map.of(), GitHubStub.fixture("board-items.json").replace("\"number\": 42,", ""));
+        assertThat(client.board(BOARD)).isEqualTo(failed(Failure.UNREACHABLE));
+
+        github.respond("POST", "/graphql", 200, Map.of(), GitHubStub.fixture("board-items.json").replace("octocat/Hello-World", "not a repo"));
+        assertThat(client.board(BOARD)).isEqualTo(failed(Failure.UNREACHABLE));
+
+        github.respond("POST", "/graphql", 200, Map.of(), "{\"data\": {\"organization\": {\"projectV2\": {\"id\": \"x\"}}}}");
+        assertThat(client.board(BOARD)).isEqualTo(failed(Failure.UNREACHABLE));
+
+        github.respond("POST", "/graphql", 502, Map.of(), "{}");
+        assertThat(client.board(BOARD)).isEqualTo(failed(Failure.UNREACHABLE));
+    }
+
+    @Test
+    void aGraphQlRateLimitIsRateLimitedEvenThoughTheAnswerIsOk() {
+        github.respond("POST", "/graphql", 200, Map.of(), "{\"data\": null, \"errors\": [{\"type\": \"RATE_LIMITED\"}]}");
+
+        assertThat(client.board(BOARD)).isEqualTo(failed(Failure.RATE_LIMITED));
+        assertThat(client.boardColumns(BOARD)).isEqualTo(failed(Failure.RATE_LIMITED));
+    }
+
+    @Test
+    void movesAnItemToAColumnByItsIds() {
+        github.respond("POST", "/graphql", 200, Map.of(), GitHubStub.fixture("board-items.json"));
+        Board board = ((Ok<Board>) client.board(BOARD)).value();
+        github.reset();
+        github.respond("POST", "/graphql", 200, Map.of(),
+                "{\"data\": {\"updateProjectV2ItemFieldValue\": {\"projectV2Item\": {\"id\": \"PVTI_item1\"}}}}");
+
+        assertThat(client.moveItem(board, "PVTI_item1", board.column("In review").orElseThrow()))
+                .isEqualTo(new Ok<>("PVTI_item1"));
+        assertThat(github.requests().get(0).body())
+                .contains("updateProjectV2ItemFieldValue")
+                .contains("\"board\":\"PVT_board7\"").contains("\"item\":\"PVTI_item1\"")
+                .contains("\"field\":\"PVTSSF_status\"").contains("\"option\":\"opt_in_review\"");
+    }
+
+    @Test
+    void aTokenThatMayOnlyReadTheBoardCannotMoveAnItem() {
+        github.respond("POST", "/graphql", 200, Map.of(), GitHubStub.fixture("board-items.json"));
+        Board board = ((Ok<Board>) client.board(BOARD)).value();
+        github.respond("POST", "/graphql", 200, Map.of(),
+                "{\"data\": {\"updateProjectV2ItemFieldValue\": null}, \"errors\": [{\"type\": \"FORBIDDEN\"}]}");
+
+        assertThat(client.moveItem(board, "PVTI_item1", board.column("Done").orElseThrow()))
+                .isEqualTo(failed(Failure.UNAUTHORISED));
+    }
+
+    @Test
+    void listsNewCommentsAcrossARepoWithTheIssueEachIsOn() {
+        github.respond(REPO + "/issues/comments", 200, Map.of(), """
+                [{"id": 9001, "issue_url": "https://api.github.com/repos/octocat/Hello-World/issues/42",
+                  "author_association": "OWNER", "created_at": "2026-11-30T08:00:00Z", "body": "Go ahead.",
+                  "user": {"login": "octocat"}},
+                 {"id": 9002, "issue_url": "https://api.github.com/repos/octocat/Hello-World/issues/43",
+                  "author_association": "NONE", "created_at": "2026-11-30T08:01:00Z", "body": null,
+                  "user": {"login": "drive-by"}}]""");
+
+        assertThat(client.commentsSince(HELLO, "2026-11-30T07:00:00Z")).isEqualTo(new Ok<>(List.of(
+                new RepoComment(9001, 42, "octocat", "OWNER", "Go ahead.", "2026-11-30T08:00:00Z"),
+                new RepoComment(9002, 43, "drive-by", "NONE", "", "2026-11-30T08:01:00Z"))));
+        assertThat(github.requests()).containsExactly(GitHubStub.Request.get(REPO
+                + "/issues/comments?since=2026-11-30T07:00:00Z&sort=created&direction=asc&per_page=100&page=1", AUTH));
+    }
+
+    @Test
+    void readsEveryPageOfNewCommentsAndFailsAsAWholeWhenOneFails() {
+        String base = REPO + "/issues/comments?since=s&sort=created&direction=asc&per_page=100&page=";
+        github.respond(base + "1", 200, Map.of(), repoComments(1, 100));
+        github.respond(base + "2", 200, Map.of(), repoComments(101, 3));
+
+        assertThat(((Ok<List<RepoComment>>) client.commentsSince(HELLO, "s")).value()).hasSize(103)
+                .last().isEqualTo(new RepoComment(103, 42, "u", "OWNER", "c103", "2026-11-30T08:00:00Z"));
+
+        github.respond(base + "2", 502, Map.of(), "{}");
+        assertThat(client.commentsSince(HELLO, "s")).isEqualTo(failed(Failure.UNREACHABLE));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "\"id\": 1",
+            "\"issue_url\": \"https://api.github.com/repos/octocat/Hello-World/issues/42\"",
+            "\"author_association\": \"OWNER\"",
+            "\"created_at\": \"2026-11-30T08:00:00Z\"",
+            "\"login\": \"u\"",
+            "\"user\": \\{[^}]*\\}",
+    })
+    void aRepoCommentMissingAnyFieldWeRelyOnIsUnreachable(String field) {
+        String key = field.substring(0, field.indexOf(':'));
+        String incomplete = repoComments(1, 1).replaceFirst(field, key + ": null");
+        assertThat(incomplete).isNotEqualTo(repoComments(1, 1));
+        github.respond(REPO + "/issues/comments", 200, Map.of(), incomplete);
+
+        assertThat(client.commentsSince(HELLO, "s")).isEqualTo(failed(Failure.UNREACHABLE));
+    }
+
+    @Test
+    void aRepoCommentWhoseIssueCannotBeToldIsUnreachable() {
+        github.respond(REPO + "/issues/comments", 200, Map.of(), repoComments(1, 1).replace("/issues/42", "/issues/latest"));
+
+        assertThat(client.commentsSince(HELLO, "s")).isEqualTo(failed(Failure.UNREACHABLE));
+    }
+
+    private static String repoComments(int first, int count) {
+        return IntStream.range(first, first + count)
+                .mapToObj(i -> "{\"id\": " + i + ", \"issue_url\": \"https://api.github.com/repos/octocat/Hello-World/issues/42\","
+                        + " \"author_association\": \"OWNER\", \"created_at\": \"2026-11-30T08:00:00Z\","
+                        + " \"body\": \"c" + i + "\", \"user\": {\"login\": \"u\"}}")
+                .collect(Collectors.joining(",", "[", "]"));
+    }
+
     private static String without(String fixture, String field) {
         String key = field.substring(0, field.indexOf(':'));
         String whole = GitHubStub.fixture(fixture);

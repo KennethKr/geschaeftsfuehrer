@@ -1,0 +1,214 @@
+package shiftlead;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import shiftlead.github.Board;
+import shiftlead.github.BoardRef;
+import shiftlead.github.GitHubClient;
+import shiftlead.github.GitHubResult;
+import shiftlead.github.IssueComment;
+import shiftlead.github.RepoComment;
+import shiftlead.run.Run;
+import shiftlead.run.RunService;
+import shiftlead.run.RunStore;
+
+/**
+ * Watches boards for the agents that work on their columns. GitHub does not say when a board
+ * changes, so each look compares the board with the last snapshot. An issue entering a column,
+ * or a person who can push commenting on one that is there, wakes the column's agent.
+ * The agent starts once the issue has been quiet for a while, so several things in a row
+ * become one run. Everything noticed is recorded, with what was done about it.
+ */
+@Component
+class BoardWatcher {
+
+    private static final Logger LOG = LoggerFactory.getLogger(BoardWatcher.class);
+
+    static final String ENTERED = "entered";
+    static final String COMMENTED = "commented";
+    static final String MOVED = "moved";
+    static final String ALL = "all";
+
+    private final BoardStore board;
+    private final AgentStore agents;
+    private final ProjectStore projects;
+    private final RunStore runs;
+    private final AgentStarter starter;
+    private final GitHubClient github;
+    private final int maxRunning;
+    private final Duration quiet;
+    private final Duration maxAge;
+
+    /** Why a project's board could not be read on the last look, by project. */
+    private final Map<Long, String> problems = new ConcurrentHashMap<>();
+
+    BoardWatcher(BoardStore board, AgentStore agents, ProjectStore projects, RunStore runs, AgentStarter starter,
+            GitHubClient github, @Value("${shiftlead.agents.max-running}") int maxRunning,
+            @Value("${shiftlead.agents.quiet}") Duration quiet,
+            @Value("${shiftlead.agents.max-age}") Duration maxAge) {
+        this.board = board;
+        this.agents = agents;
+        this.projects = projects;
+        this.runs = runs;
+        this.starter = starter;
+        this.github = github;
+        this.maxRunning = maxRunning;
+        this.quiet = quiet;
+        this.maxAge = maxAge;
+    }
+
+    /** Looks at every watched board and its repos' comments, then starts the agents whose wait is over. */
+    void look(Instant now) {
+        for (Project project : board.watched()) {
+            Optional<BoardRef> ref = BoardRef.parse(project.boardUrl());
+            if (ref.isPresent()) {
+                switch (github.board(ref.get())) {
+                    case GitHubResult.Ok<Board> read -> {
+                        problems.remove(project.id());
+                        compare(project, read.value(), now);
+                    }
+                    case GitHubResult.Failed<Board> failed ->
+                            problems.put(project.id(), "Could not read the board. " + failed.failure().message());
+                }
+            }
+        }
+        startDue(now);
+    }
+
+    /** Why the project's board could not be read on the last look, if it could not. */
+    Optional<String> problem(long projectId) {
+        return Optional.ofNullable(problems.get(projectId));
+    }
+
+    private void compare(Project project, Board now, Instant time) {
+        Map<String, Repo> repos = projects.reposOf(project.id()).stream()
+                .collect(Collectors.toMap(repo -> repo.fullName().toLowerCase(), repo -> repo));
+        boolean firstLook = !board.seen(project.id());
+        Map<String, BoardStore.Item> before = board.snapshot(project.id());
+        Set<String> present = new HashSet<>();
+        for (Board.Item item : now.items()) {
+            Repo repo = repos.get((item.repo().owner() + "/" + item.repo().name()).toLowerCase());
+            if (repo == null) {
+                continue; // an issue from a repo this project does not have
+            }
+            present.add(item.id());
+            BoardStore.Item was = before.get(item.id());
+            board.remember(project.id(), new BoardStore.Item(item.id(), repo.id(), item.issueNumber(), item.column()));
+            boolean moved = item.column() != null && (was == null || !item.column().equals(was.column()));
+            // The first look only takes note: what is already on the board is not news.
+            if (moved && !firstLook) {
+                entered(project, repo, item, time);
+            }
+        }
+        board.forgetAllBut(project.id(), present);
+        board.markSeen(project.id(), time);
+        repos.values().forEach(repo -> comments(project, repo, time));
+    }
+
+    /** A person moved an issue into a column. */
+    private void entered(Project project, Repo repo, Board.Item item, Instant now) {
+        board.touchedByAPerson(repo.id(), item.issueNumber());
+        agents.onColumn(project.id(), item.column()).ifPresent(agent ->
+                board.record(project.id(), repo.id(), item.issueNumber(), ENTERED,
+                                item.id() + "|" + item.column() + "|" + item.since(), "Moved to " + item.column(),
+                                item.since(), "")
+                        .ifPresent(event -> wakeIfDue(event, agent, repo, item.issueNumber(), item.since(), now)));
+    }
+
+    private void comments(Project project, Repo repo, Instant now) {
+        Optional<String> since = board.commentsSeenTo(repo.id());
+        if (since.isEmpty()) {
+            board.commentsSeenTo(repo.id(), now.toString()); // comments before the first look are not news
+            return;
+        }
+        if (!(github.commentsSince(repo.ref(), since.get()) instanceof GitHubResult.Ok<List<RepoComment>> read)) {
+            return; // the next look asks again from the same point
+        }
+        for (RepoComment comment : read.value()) {
+            board.item(project.id(), repo.id(), comment.issueNumber())
+                    .filter(item -> item.column() != null)
+                    .flatMap(item -> agents.onColumn(project.id(), item.column()))
+                    .ifPresent(agent -> commented(project, repo, agent, comment, now));
+            board.commentsSeenTo(repo.id(), comment.createdAt());
+        }
+    }
+
+    private void commented(Project project, Repo repo, Agent agent, RepoComment comment, Instant now) {
+        Optional<Long> event = board.record(project.id(), repo.id(), comment.issueNumber(), COMMENTED,
+                Long.toString(comment.id()), "Comment by " + comment.author(), comment.createdAt(), "");
+        if (event.isEmpty()) {
+            return;
+        }
+        if (comment.body().contains(RunService.COMMENT_MARKER_START)) {
+            board.outcome(event.get(), "Ignored: Shiftlead's own comment.");
+        } else if (!IssueComment.trusted(comment.authorAssociation())) {
+            board.outcome(event.get(), "Ignored: " + comment.author() + " cannot push to the repo.");
+        } else {
+            board.touchedByAPerson(repo.id(), comment.issueNumber());
+            wakeIfDue(event.get(), agent, repo, comment.issueNumber(), comment.createdAt(), now);
+        }
+    }
+
+    /** Wakes the agent for something a person did, unless it is too old or from before the agent was watching. */
+    private void wakeIfDue(long event, Agent agent, Repo repo, int issueNumber, String happenedAt, Instant now) {
+        Instant happened = Instant.parse(happenedAt);
+        if (happened.isBefore(now.minus(maxAge))) {
+            board.outcome(event, "Too old to act on.");
+        } else if (happened.isBefore(Instant.parse(agent.lastDueAt()))) {
+            board.outcome(event, "Ignored: happened before " + agent.name() + " started watching.");
+        } else {
+            board.wake(repo.id(), issueNumber, agent.id(), event, now.plus(quiet));
+            board.outcome(event, "Waiting for a quiet moment, then " + agent.name() + " starts.");
+        }
+    }
+
+    /** Starts the agents whose wait is over, as far as there is room. */
+    void startDue(Instant now) {
+        for (BoardStore.Wake wake : board.wakes()) {
+            if (Instant.parse(wake.notBefore()).isAfter(now)) {
+                continue;
+            }
+            Optional<Agent> agent = agents.agent(wake.agentId()).filter(Agent::enabled);
+            boolean stillThere = agent.isPresent() && board.item(agent.get().projectId(), wake.repoId(),
+                    wake.issueNumber()).filter(item -> agent.get().boardColumn().equals(item.column())).isPresent();
+            if (!stillThere) {
+                board.asleep(wake.repoId(), wake.issueNumber());
+                board.outcome(wake.eventId(), agent.isEmpty()
+                        ? "Nothing started: the agent is switched off."
+                        : "Nothing started: the issue left the column.");
+            } else if (runs.activeOn(wake.repoId(), wake.issueNumber())) {
+                board.outcome(wake.eventId(), agent.get().name() + " starts again when its current run ends.");
+            } else if (runs.running().size() >= maxRunning) {
+                board.outcome(wake.eventId(), agent.get().name() + " is waiting for a free slot.");
+            } else {
+                start(wake, agent.get());
+            }
+        }
+    }
+
+    private void start(BoardStore.Wake wake, Agent agent) {
+        board.asleep(wake.repoId(), wake.issueNumber());
+        try {
+            Run run = starter.startOnIssue(agent, wake.repo() + "#" + wake.issueNumber(), "board");
+            board.outcome(wake.eventId(), agent.name() + " started run " + run.id() + ".");
+        } catch (RunTargets.Rejected rejected) {
+            LOG.warn("Agent {} could not start on {}#{}: {}", agent.name(), wake.repo(), wake.issueNumber(),
+                    rejected.getMessage());
+            agents.failed(agent.id(), rejected.getMessage());
+            board.outcome(wake.eventId(), agent.name() + " could not start: " + rejected.getMessage());
+        }
+    }
+}

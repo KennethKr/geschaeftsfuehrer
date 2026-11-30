@@ -28,6 +28,7 @@ public final class GitHubStub implements AutoCloseable {
 
     private final HttpServer server;
     private final Map<String, Response> responses = new ConcurrentHashMap<>();
+    private final Map<String, Response> byBody = new ConcurrentHashMap<>();
     private final List<Request> requests = new CopyOnWriteArrayList<>();
 
     public GitHubStub() {
@@ -41,13 +42,19 @@ public final class GitHubStub implements AutoCloseable {
             String uri = exchange.getRequestURI().toString();
             requests.add(new Request(method, uri, exchange.getRequestHeaders().getFirst("Authorization"),
                     new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
-            Response response = responses.getOrDefault(method + " " + uri,
+            String sent = requests.get(requests.size() - 1).body();
+            Response response = byBody.entrySet().stream()
+                    .filter(rule -> rule.getKey().startsWith(method + " " + exchange.getRequestURI().getPath() + "#")
+                            && sent.contains(rule.getKey().substring(rule.getKey().indexOf('#') + 1)))
+                    .map(Map.Entry::getValue).findFirst().orElse(null);
+            if (response == null) response = responses.getOrDefault(method + " " + uri,
                     responses.getOrDefault(method + " " + exchange.getRequestURI().getPath(),
                             new Response(404, Map.of(), "{\"message\":\"Not Found\"}")));
-            response.headers().forEach(exchange.getResponseHeaders()::add);
+            Response answer = response;
+            answer.headers().forEach(exchange.getResponseHeaders()::add);
             exchange.getResponseHeaders().add("Content-Type", "application/json; charset=utf-8");
-            byte[] body = response.body().getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(response.status(), body.length);
+            byte[] body = answer.body().getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(answer.status(), body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
         });
@@ -68,6 +75,12 @@ public final class GitHubStub implements AutoCloseable {
         return this;
     }
 
+    /** Answers requests to this path whose body contains {@code needle}, ahead of any other answer for the path. */
+    public GitHubStub respondToBody(String method, String path, String needle, int status, String body) {
+        byBody.put(method + " " + path + "#" + needle, new Response(status, Map.of(), body));
+        return this;
+    }
+
     public GitHubStub respondWithFixture(String path, String fixture) {
         return respond(path, 200, Map.of(), fixture(fixture));
     }
@@ -78,6 +91,7 @@ public final class GitHubStub implements AutoCloseable {
 
     public void reset() {
         responses.clear();
+        byBody.clear();
         requests.clear();
     }
 

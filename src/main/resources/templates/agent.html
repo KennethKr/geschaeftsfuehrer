@@ -50,8 +50,8 @@
         <fieldset>
             <legend><label><input type="radio" name="kind" value="state" th:checked="${!form.scheduled()}">
                 On issues in a board column</label></legend>
-            <p class="hint">Not active yet: the agent starts reacting to the board when Shiftlead can watch it.
-                Until then it can be run by hand on an issue.</p>
+            <p class="hint">The agent runs when an issue is moved into the column, and again when someone who can
+                push comments on an issue that is there. Issues already in the column are left alone.</p>
             <p th:if="${columns == null}">Connect a board on the project page first.</p>
             <p class="problem" th:if="${columns != null and columns.problem() != null}"
                th:text="${columns.problem()}">problem</p>
@@ -62,6 +62,34 @@
                 </select>
             </label>
             <p class="problem" th:if="${problems['boardColumn']}" th:text="${problems['boardColumn']}">problem</p>
+
+            <th:block th:if="${columns != null and columns.problem() == null}">
+                <p>When it is done, move the issue:</p>
+                <p th:each="row : ${#numbers.sequence(0, 3)}" th:with="rule=${form.rule(row)}">
+                    <label class="plain">if it ends with Status:
+                        <input name="ruleStatus" autocomplete="off" list="statuses" placeholder="done"
+                               th:value="${rule.status()}"></label>
+                    <label class="plain">move to
+                        <select name="ruleColumn">
+                            <option value="">—</option>
+                            <option th:each="column : ${columns.names()}" th:value="${column}" th:text="${column}"
+                                    th:selected="${column == rule.column()}">In review</option>
+                        </select></label>
+                </p>
+                <datalist id="statuses">
+                    <option value="done"></option>
+                    <option value="needs answers"></option>
+                    <option value="ready"></option>
+                    <option value="approve"></option>
+                    <option value="request changes"></option>
+                    <option value="pass"></option>
+                    <option value="fail"></option>
+                </datalist>
+                <p class="hint">Every skill starts its closing message with a Status line. A status without a rule
+                    leaves the issue where it is, so a person decides. Moving cards needs the token to have
+                    Projects: Read and write.</p>
+                <p class="problem" th:if="${problems['rules']}" th:text="${problems['rules']}">problem</p>
+            </th:block>
         </fieldset>
         <p class="problem" th:if="${problems['kind']}" th:text="${problems['kind']}">problem</p>
 

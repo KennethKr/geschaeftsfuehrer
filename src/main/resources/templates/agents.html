@@ -4,7 +4,8 @@
 <body>
 <nav th:replace="~{layout :: nav}"></nav>
 <main>
-    <p><a th:href="@{/projects/{id}(id=${project.id()})}" th:text="${project.name()}">project</a></p>
+    <p><a th:href="@{/projects/{id}(id=${project.id()})}" th:text="${project.name()}">project</a>
+        · <a th:href="@{/projects/{id}/activity(id=${project.id()})}">Activity</a></p>
     <h1>Agents</h1>
     <p th:if="${rows.isEmpty()}">No agents yet.</p>
     <ul th:unless="${rows.isEmpty()}">
@@ -29,6 +30,12 @@
                     <input name="issue" required placeholder="GitHub issue URL" autocomplete="off"></label>
                 <button>Run now</button>
                 <span class="problem" th:if="${problemAgent == agent.id()}" th:text="${runProblem}">problem</span>
+            </form>
+            <form class="inline" method="post" th:if="${row.inColumn() > 0}"
+                  th:action="@{/agents/{id}/run-all(id=${agent.id()})}"
+                  th:attr="data-confirm='Run ' + ${agent.name()} + ' on all ' + ${row.inColumn()} + ' issues in the column?'"
+                  onsubmit="return confirm(this.dataset.confirm)">
+                <button th:text="'Run on all ' + ${row.inColumn()} + ' in the column'">Run on all 3 in the column</button>
             </form>
         </li>
     </ul>

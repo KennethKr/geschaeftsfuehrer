@@ -10,7 +10,8 @@
         <button>Rename</button>
         <p class="problem" th:if="${nameProblem}" th:text="${nameProblem}">problem</p>
     </form>
-    <p><a th:href="@{/projects/{id}/agents(id=${project.id()})}">Agents</a></p>
+    <p><a th:href="@{/projects/{id}/agents(id=${project.id()})}">Agents</a>
+        · <a th:href="@{/projects/{id}/activity(id=${project.id()})}">Activity</a></p>
     <form method="post" th:action="@{/projects/{id}/board(id=${project.id()})}">
         <label>Board <input name="board" autocomplete="off" placeholder="GitHub Projects board URL"
                             th:value="${typedBoard} ?: ${project.boardUrl()}"></label>

@@ -50,6 +50,9 @@ public class RunService {
     /** Marks what Shiftlead writes on GitHub, so the poller can ignore it and never answer itself. */
     public static final String COMMENT_MARKER = "<!-- shiftlead:run:%d -->";
 
+    /** How every such marker begins, whichever run wrote it. */
+    public static final String COMMENT_MARKER_START = "<!-- shiftlead:run:";
+
     /** On every issue Shiftlead files. */
     public static final String LABEL = "shiftlead";
 
@@ -156,7 +159,18 @@ public class RunService {
             store.finish(runId, status, detail, result);
             stopRequests.remove(runId);
             log.close(runId);
-            store.run(runId).ifPresent(run -> listeners.forEach(listener -> listener.finished(run)));
+            store.run(runId).ifPresent(this::tellListeners);
+        }
+    }
+
+    /** One listener failing must not keep the others from hearing that the run ended. */
+    private void tellListeners(Run run) {
+        for (RunListener listener : listeners) {
+            try {
+                listener.finished(run);
+            } catch (RuntimeException e) {
+                LOG.error("{} failed after run {} ended", listener.getClass().getSimpleName(), run.id(), e);
+            }
         }
     }
 

@@ -65,6 +65,12 @@ public class RunStore {
                 .param(projectId).query(RunStore::run).list();
     }
 
+    /** Whether the issue has a run in progress. */
+    public boolean activeOn(long repoId, int issueNumber) {
+        return jdbc.sql("select count(*) from run where repo_id = ? and issue_number = ? and status = 'running'")
+                .params(repoId, issueNumber).query(Integer.class).single() > 0;
+    }
+
     /** Whether the agent has a run in progress. */
     public boolean runningFor(long agentId) {
         return jdbc.sql("select count(*) from run where agent_id = ? and status = 'running'")

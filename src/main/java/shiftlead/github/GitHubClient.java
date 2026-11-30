@@ -34,6 +34,15 @@ public interface GitHubClient {
      */
     GitHubResult<List<String>> boardColumns(BoardRef board);
 
+    /** The board with every issue on it and the column each is in. */
+    GitHubResult<Board> board(BoardRef board);
+
+    /** Moves an item to a column of its board and answers with the item's id. */
+    GitHubResult<String> moveItem(Board board, String itemId, Board.Column column);
+
+    /** Comments made anywhere in the repo's issues at or after {@code since} (an ISO instant), oldest first. */
+    GitHubResult<List<RepoComment>> commentsSince(RepoRef ref, String since);
+
     /** The issues carrying this label, open and closed, newest first. At most a hundred. */
     GitHubResult<List<FiledIssue>> listFiled(RepoRef ref, String label);
 }

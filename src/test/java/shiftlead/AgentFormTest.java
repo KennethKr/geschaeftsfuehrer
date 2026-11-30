@@ -3,6 +3,7 @@ package shiftlead;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -72,6 +73,28 @@ class AgentFormTest {
     void aStateAgentIgnoresScheduleFieldsAndAScheduledOneIgnoresTheColumn() {
         assertThat(new AgentForm("Triage", 1L, "", "", "state", 99L, "--bad", "nonsense", "Todo").problems(CHOICES)).isEmpty();
         assertThat(new AgentForm("Sweep", 1L, "", "", "schedule", 10L, "", "@daily", "No such column").problems(CHOICES)).isEmpty();
+    }
+
+    static AgentForm withRule(String status, String column) {
+        return new AgentForm("Developer", 1L, "", "", "state", null, "", "", "Todo",
+                List.of(new AgentForm.Rule(status, column)));
+    }
+
+    @Test
+    void aRulesStatusCanBeAtMostSixtyCharacters() {
+        assertThat(withRule("s".repeat(60), "In progress").problems(CHOICES)).isEmpty();
+        assertThat(withRule("s".repeat(61), "In progress").problems(CHOICES)).containsOnlyKeys("rules");
+    }
+
+    @Test
+    void aRuleIsStoredByItsStatusInLowerCaseAndEmptyRowsAreDropped() {
+        AgentForm form = new AgentForm("Developer", 1L, "", "", "state", null, "", "", "Todo", List.of(
+                new AgentForm.Rule(" Done ", " In progress "), new AgentForm.Rule("", " "), new AgentForm.Rule("Needs Answers", "Todo")));
+
+        assertThat(form.rulesByStatus()).containsExactly(Map.entry("done", "In progress"), Map.entry("needs answers", "Todo"));
+        assertThat(form.rule(0)).isEqualTo(new AgentForm.Rule("Done", "In progress"));
+        assertThat(form.rule(1)).isEqualTo(new AgentForm.Rule("Needs Answers", "Todo"));
+        assertThat(form.rule(2)).isEqualTo(AgentForm.Rule.NONE);
     }
 
     @Test

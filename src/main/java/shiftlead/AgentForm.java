@@ -11,9 +11,19 @@ import shiftlead.run.ModelName;
 
 /** An agent as a person typed it. Check {@link #problems} before trusting it. Empty strings mean "none". */
 record AgentForm(String name, Long skillId, String instructions, String model, String kind, Long repoId,
-        String branch, String cron, String boardColumn) {
+        String branch, String cron, String boardColumn, List<Rule> rules) {
 
     static final AgentForm EMPTY = new AgentForm("", null, "", "", Agent.SCHEDULE, null, "", "", "");
+
+    /** "If the run ends with this status, move the issue to that column." */
+    record Rule(String status, String column) {
+
+        static final Rule NONE = new Rule("", "");
+    }
+
+    /** How many rules the form has room for. */
+    static final int RULE_ROWS = 4;
+    private static final int MAX_STATUS = 60;
 
     /** Branch names git accepts, and never anything git would read as an option. */
     static final Pattern BRANCH = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._/-]{0,200}");
@@ -25,7 +35,12 @@ record AgentForm(String name, Long skillId, String instructions, String model, S
      *
      * @param columns the board's columns, or empty when the project has no board to read them from
      */
-    record Choices(Set<Long> skills, Set<Long> repos, Optional<List<String>> columns) {}
+    record Choices(Set<Long> skills, Set<Long> repos, Optional<List<String>> columns, Set<String> takenColumns) {
+
+        Choices(Set<Long> skills, Set<Long> repos, Optional<List<String>> columns) {
+            this(skills, repos, columns, Set.of());
+        }
+    }
 
     AgentForm {
         name = name.strip();
@@ -35,6 +50,32 @@ record AgentForm(String name, Long skillId, String instructions, String model, S
         branch = branch.strip();
         cron = cron.strip();
         boardColumn = boardColumn.strip();
+        rules = rules.stream()
+                .map(rule -> new Rule(rule.status().strip(), rule.column().strip()))
+                .filter(rule -> !rule.status().isEmpty() || !rule.column().isEmpty())
+                .toList();
+    }
+
+    AgentForm(String name, Long skillId, String instructions, String model, String kind, Long repoId,
+            String branch, String cron, String boardColumn) {
+        this(name, skillId, instructions, model, kind, repoId, branch, cron, boardColumn, List.of());
+    }
+
+    AgentForm withRules(Map<String, String> statusToColumn) {
+        return new AgentForm(name, skillId, instructions, model, kind, repoId, branch, cron, boardColumn,
+                statusToColumn.entrySet().stream().map(rule -> new Rule(rule.getKey(), rule.getValue())).toList());
+    }
+
+    /** The rule in a row of the form, or an empty one. */
+    public Rule rule(int row) {
+        return row < rules.size() ? rules.get(row) : Rule.NONE;
+    }
+
+    /** The rules to store: the status, lower-cased so it is matched whatever its case, to its column. */
+    Map<String, String> rulesByStatus() {
+        Map<String, String> byStatus = new LinkedHashMap<>();
+        rules.forEach(rule -> byStatus.put(rule.status().toLowerCase(), rule.column()));
+        return byStatus;
     }
 
     public boolean scheduled() {
@@ -48,6 +89,7 @@ record AgentForm(String name, Long skillId, String instructions, String model, S
             scheduleProblems(choices, problems);
         } else if (Agent.STATE.equals(kind)) {
             columnProblem(choices).ifPresent(problem -> problems.put("boardColumn", problem));
+            rulesProblem(choices).ifPresent(problem -> problems.put("rules", problem));
         } else {
             problems.put("kind", "Choose when the agent works.");
         }
@@ -88,8 +130,25 @@ record AgentForm(String name, Long skillId, String instructions, String model, S
         if (choices.columns().isEmpty()) {
             return Optional.of("Connect a board on the project page first.");
         }
-        return choices.columns().get().contains(boardColumn)
-                ? Optional.empty()
-                : Optional.of("Choose one of the board's columns.");
+        if (!choices.columns().get().contains(boardColumn)) {
+            return Optional.of("Choose one of the board's columns.");
+        }
+        return choices.takenColumns().contains(boardColumn)
+                ? Optional.of("Another agent already works on that column. A column has one agent.")
+                : Optional.empty();
+    }
+
+    /** What is wrong with the rules for moving an issue on; only an agent on a column has any. */
+    private Optional<String> rulesProblem(Choices choices) {
+        List<String> columns = choices.columns().orElse(List.of());
+        if (rules.stream().anyMatch(rule -> rule.status().isEmpty() || rule.status().length() > MAX_STATUS)) {
+            return Optional.of("Each rule needs a status of at most " + MAX_STATUS + " characters.");
+        }
+        if (rules.stream().anyMatch(rule -> !columns.contains(rule.column()))) {
+            return Optional.of("Each rule needs one of the board's columns to move the issue to.");
+        }
+        return rulesByStatus().size() < rules.size()
+                ? Optional.of("A status can only have one rule.")
+                : Optional.empty();
     }
 }

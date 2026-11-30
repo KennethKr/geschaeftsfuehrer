@@ -34,10 +34,22 @@ class AgentStore {
         return jdbc.sql(SELECT + " where agent.id = ?").param(id).query(AgentStore::agent).optional();
     }
 
+    Optional<Agent> named(long projectId, String name) {
+        return jdbc.sql(SELECT + " where agent.project_id = ? and agent.name = ?")
+                .params(projectId, name).query(AgentStore::agent).optional();
+    }
+
     /** Agents that are switched on and run on a schedule, in every project. */
     List<Agent> scheduled() {
         return jdbc.sql(SELECT + " where agent.enabled = 1 and agent.kind = 'schedule' order by agent.id")
                 .query(AgentStore::agent).list();
+    }
+
+    /** The switched-on agent that works on a column of the project's board, if there is one. */
+    Optional<Agent> onColumn(long projectId, String column) {
+        return jdbc.sql(SELECT + " where agent.project_id = ? and agent.kind = 'state' and agent.board_column = ?"
+                        + " and agent.enabled = 1")
+                .params(projectId, column).query(AgentStore::agent).optional();
     }
 
     /** The names of the agents that use a skill. */

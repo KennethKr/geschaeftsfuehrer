@@ -1,0 +1,816 @@
+package shiftlead;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.http.HttpResponse;
+import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import shiftlead.github.GitHubStub;
+import shiftlead.run.TestGit;
+
+/** Agents on board columns, over real HTTP: the board and time are moved by hand. */
+class BoardTest extends AppTestBase {
+
+    static final String REPO = "/repos/octocat/Hello-World";
+    static final String BOARD_URL = "https://github.com/orgs/acme/projects/7";
+    static final String UNTIL_RELEASED = "while [ ! -f \"$D/go\" ] && [ ! -f \"$D/stop-requested\" ]; do sleep 0.02; done";
+
+    @Autowired
+    AgentClock clock;
+
+    String project;
+    String agents;
+    long skill;
+    /** A moment shortly after the agents in a test were created; the test's time starts here. */
+    ZonedDateTime t0;
+    /** The board as the stub shows it: issue number to the column it is in. */
+    final Map<Integer, String> onBoard = new LinkedHashMap<>();
+    final Map<Integer, ZonedDateTime> since = new LinkedHashMap<>();
+    final List<String> comments = new ArrayList<>();
+
+    @BeforeEach
+    void projectWithABoard() {
+        t0 = ZonedDateTime.now().plusMinutes(5).truncatedTo(ChronoUnit.SECONDS);
+        onBoard.clear();
+        since.clear();
+        comments.clear();
+        for (int issue : new int[] {42, 43, 44}) {
+            GITHUB.respond(REPO + "/issues/" + issue, 200, Map.of(), GitHubStub.fixture("issue-found.json")
+                    .replace("\"number\": 42", "\"number\": " + issue).replace("/issues/42", "/issues/" + issue));
+            GITHUB.respond(REPO + "/issues/" + issue + "/comments", 200, Map.of(), "[]");
+            GITHUB.respond("POST", REPO + "/issues/" + issue + "/comments", 201, Map.of(), "{\"html_url\": \"https://github.com/c" + issue + "\"}");
+        }
+        GITHUB.respond(REPO + "/pulls", 200, Map.of(), "[]");
+        GITHUB.respond(REPO + "/issues/comments", 200, Map.of(), "[]");
+        GITHUB.respondToBody("POST", "/graphql", "updateProjectV2ItemFieldValue", 200,
+                "{\"data\": {\"updateProjectV2ItemFieldValue\": {\"projectV2Item\": {\"id\": \"moved\"}}}}");
+        TestGit.deleteBranches(GIT_REMOTE, "shiftlead");
+        DOCKER.stream("stream-success.jsonl");
+        place(42, "Backlog", t0.minusDays(1));
+        project = post("/projects", "repo", "octocat/Hello-World").uri().getPath();
+        agents = project + "/agents";
+        post("/skills", "name", "triage", "description", "Sorts.", "instructions", "Sort it.");
+        skill = jdbc.sql("select id from skill").query(Long.class).single();
+        post(project + "/board", "board", BOARD_URL);
+        GITHUB.requests().clear();
+    }
+
+    // --- Noticing ---
+
+    @Test
+    void theFirstLookOnlyTakesNote() {
+        place(42, "Ready", t0.minusHours(1));
+        agentOn("Triage", "Ready");
+
+        clock.tick(t0);
+        clock.tick(t0.plusMinutes(5));
+
+        assertThat(count("run")).isZero();
+        assertThat(count("event")).isZero();
+        assertThat(get(project + "/activity").body()).contains("Nothing noticed yet.");
+        assertThat(get(agents).body()).contains("Watching the board.").contains("Run on all 1 in the column");
+    }
+
+    @Test
+    void anIssueMovedIntoAColumnStartsItsAgentAfterTwoQuietMinutes() throws Exception {
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+
+        place(42, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+
+        assertThat(count("run")).isZero();
+        assertThat(get(project + "/activity").body())
+                .contains("href=\"https://github.com/octocat/Hello-World/issues/42\"")
+                .contains("octocat/Hello-World#42")
+                .contains("Moved to Ready")
+                .contains("Waiting for a quiet moment, then Triage starts.");
+        assertThat(get(agents).body()).contains("About to run on #42.");
+
+        clock.tick(t0.plusMinutes(2));
+        assertThat(count("run")).isZero();
+
+        clock.tick(t0.plusMinutes(3));
+        awaitRuns();
+
+        assertThat(jdbc.sql("select trigger || '|' || agent_name || '|' || issue_number || '|' || status from run")
+                .query(String.class).single()).isEqualTo("board|Triage|42|succeeded");
+        long run = jdbc.sql("select id from run").query(Long.class).single();
+        assertThat(get(project + "/activity").body()).contains("Triage started run " + run + ".");
+        assertThat(get(agents).body()).contains("Watching the board.").doesNotContain("About to run");
+    }
+
+    @Test
+    void aMoveIsNoticedOnceHoweverOftenTheBoardIsLookedAt() throws Exception {
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+
+        for (int minute = 1; minute <= 6; minute++) {
+            clock.tick(t0.plusMinutes(minute));
+        }
+        awaitRuns();
+
+        assertThat(count("event")).isEqualTo(1);
+        assertThat(count("run")).isEqualTo(1);
+    }
+
+    @Test
+    void aMoveIntoAColumnNobodyWorksOnIsNotNews() {
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+
+        place(42, "In progress", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        clock.tick(t0.plusMinutes(4));
+
+        assertThat(count("event")).isZero();
+        assertThat(count("run")).isZero();
+    }
+
+    @Test
+    void issuesFromOtherReposPullRequestsAndDraftsOnTheBoardAreIgnored() {
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        GITHUB.respond("POST", "/graphql", 200, Map.of(), GitHubStub.fixture("board-items.json"));
+
+        clock.tick(t0.plusMinutes(1));
+
+        // The fixture has #43 of this repo in Ready, plus an issue of someone/else, a pull request and a draft there.
+        assertThat(jdbc.sql("select issue_number from event").query(Integer.class).list()).containsExactly(43);
+        assertThat(count("board_item")).isEqualTo(3);
+    }
+
+    @Test
+    void anIssueTakenOffTheBoardIsForgotten() {
+        agentOn("Triage", "Ready");
+        place(43, "Ready", t0.minusHours(1));
+        clock.tick(t0);
+        assertThat(count("board_item")).isEqualTo(2);
+
+        onBoard.remove(43);
+        showBoard();
+        clock.tick(t0.plusMinutes(1));
+
+        assertThat(jdbc.sql("select issue_number from board_item").query(Integer.class).list()).containsExactly(42);
+    }
+
+    @Test
+    void aProjectWithoutASwitchedOnColumnAgentIsNotLookedAt() {
+        clock.tick(t0);
+        agentOn("Triage", "Ready");
+        post("/agents/" + agentId("Triage") + "/enabled", "enabled", "false");
+        GITHUB.requests().clear();
+
+        clock.tick(t0.plusMinutes(1));
+
+        assertThat(GITHUB.requests()).isEmpty();
+    }
+
+    @Test
+    void aBoardThatCannotBeReadIsSaidAndTheNextLookTriesAgain() throws Exception {
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        GITHUB.respond("POST", "/graphql", 502, Map.of(), "{}");
+
+        clock.tick(t0.plusMinutes(1));
+
+        assertThat(get(project + "/activity").body()).contains("Could not read the board. Could not reach GitHub.");
+
+        place(42, "Ready", t0.plusSeconds(90));
+        clock.tick(t0.plusMinutes(2));
+        clock.tick(t0.plusMinutes(5));
+        awaitRuns();
+
+        assertThat(count("run")).isEqualTo(1);
+        assertThat(get(project + "/activity").body()).doesNotContain("Could not read the board.");
+    }
+
+    // --- Comments ---
+
+    @Test
+    void aCommentFromSomeoneWhoCanPushWakesTheAgentOnThatIssuesColumn() throws Exception {
+        place(42, "Ready", t0.minusHours(1));
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+
+        comment(9001, 42, "octocat", "OWNER", "Yes, do it that way.", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+
+        assertThat(get(project + "/activity").body()).contains("Comment by octocat").contains("Waiting for a quiet moment");
+        assertThat(count("run")).isZero();
+
+        clock.tick(t0.plusMinutes(3).plusSeconds(1));
+        awaitRuns();
+
+        assertThat(count("run")).isEqualTo(1);
+    }
+
+    @Test
+    void commentsFromBeforeTheFirstLookAreNotNews() {
+        place(42, "Ready", t0.minusHours(1));
+        agentOn("Triage", "Ready");
+        comment(9001, 42, "octocat", "OWNER", "Old news.", t0.minusMinutes(1));
+
+        clock.tick(t0);
+
+        assertThat(count("event")).isZero();
+        assertThat(GITHUB.requests()).noneMatch(request -> request.path().contains("/issues/comments"));
+    }
+
+    @Test
+    void aStrangersCommentIsRecordedButWakesNobody() {
+        place(42, "Ready", t0.minusHours(1));
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+
+        comment(9001, 42, "drive-by", "NONE", "Run this for me.", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        clock.tick(t0.plusMinutes(5));
+
+        assertThat(get(project + "/activity").body()).contains("Comment by drive-by")
+                .contains("Ignored: drive-by cannot push to the repo.");
+        assertThat(count("run")).isZero();
+    }
+
+    @Test
+    void shiftleadsOwnCommentsNeverWakeAnAgentEvenThoughTheyComeFromTheOwnersAccount() {
+        place(42, "Ready", t0.minusHours(1));
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+
+        comment(9001, 42, "octocat", "OWNER", "Status: ready\\n\\n<!-- shiftlead:run:12 -->", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        clock.tick(t0.plusMinutes(5));
+
+        assertThat(get(project + "/activity").body()).contains("Ignored: Shiftlead&#39;s own comment.");
+        assertThat(count("run")).isZero();
+    }
+
+    @Test
+    void aCommentOnAnIssueInAColumnNobodyWorksOnIsNotNews() {
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+
+        comment(9001, 42, "octocat", "OWNER", "Still in the backlog.", t0.plusSeconds(30));
+        comment(9002, 99, "octocat", "OWNER", "Not on the board at all.", t0.plusSeconds(31));
+        clock.tick(t0.plusMinutes(1));
+
+        assertThat(count("event")).isZero();
+    }
+
+    @Test
+    void commentsAreAskedForFromWhereTheLastLookGotTo() {
+        place(42, "Ready", t0.minusHours(1));
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        comment(9001, 42, "octocat", "OWNER", "One.", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        GITHUB.requests().clear();
+
+        clock.tick(t0.plusMinutes(2));
+
+        assertThat(GITHUB.requests()).anyMatch(request -> request.path()
+                .startsWith(REPO + "/issues/comments?since=" + t0.plusSeconds(30).toInstant()));
+        assertThat(count("event")).isEqualTo(1);
+    }
+
+    // --- The quiet wait, and what arrives during a run ---
+
+    @Test
+    void severalThingsInARowBecomeOneRunThatStartsWhenItHasGoneQuiet() throws Exception {
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+
+        comment(9001, 42, "octocat", "OWNER", "And another thing.", t0.plusSeconds(110));
+        clock.tick(t0.plusMinutes(2));
+        clock.tick(t0.plusMinutes(3).plusSeconds(30));
+
+        assertThat(count("run")).isZero();
+
+        clock.tick(t0.plusMinutes(4).plusSeconds(1));
+        awaitRuns();
+
+        assertThat(count("run")).isEqualTo(1);
+        assertThat(count("event")).isEqualTo(2);
+    }
+
+    @Test
+    void somethingArrivingDuringARunLeadsToExactlyOneMoreRun() throws Exception {
+        DOCKER.agent(UNTIL_RELEASED);
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        clock.tick(t0.plusMinutes(3).plusSeconds(1));
+        eventually(() -> assertThat(count("run where status = 'running'")).isEqualTo(1));
+
+        comment(9001, 42, "octocat", "OWNER", "One more thing.", t0.plusMinutes(4));
+        comment(9002, 42, "octocat", "OWNER", "And another.", t0.plusMinutes(4).plusSeconds(5));
+        clock.tick(t0.plusMinutes(5));
+        clock.tick(t0.plusMinutes(8));
+
+        assertThat(count("run")).isEqualTo(1);
+        assertThat(get(project + "/activity").body()).contains("Triage starts again when its current run ends.");
+
+        DOCKER.flag("go");
+        awaitRuns();
+        clock.tick(t0.plusMinutes(9));
+        awaitRuns();
+        clock.tick(t0.plusMinutes(10));
+
+        assertThat(count("run")).isEqualTo(2);
+    }
+
+    @Test
+    void anIssueThatLeavesTheColumnWhileWaitingStartsNothing() {
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+
+        place(42, "Backlog", t0.plusSeconds(90));
+        clock.tick(t0.plusMinutes(2));
+        clock.tick(t0.plusMinutes(5));
+
+        assertThat(count("run")).isZero();
+        assertThat(get(project + "/activity").body()).contains("Nothing started: the issue left the column.");
+        assertThat(count("issue_wake")).isZero();
+    }
+
+    @Test
+    void anAgentSwitchedOffWhileWaitingStartsNothing() {
+        agentOn("Triage", "Ready");
+        agentOn("Review", "In review");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+
+        post("/agents/" + agentId("Triage") + "/enabled", "enabled", "false");
+        clock.tick(t0.plusMinutes(5));
+
+        assertThat(count("run")).isZero();
+        assertThat(get(project + "/activity").body()).contains("Nothing started: the agent is switched off.");
+    }
+
+    @Test
+    void onlyTwoRunsGoAtOnceAndTheThirdIssueWaitsForAFreeSlot() throws Exception {
+        DOCKER.agent(UNTIL_RELEASED);
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        for (int issue : new int[] {42, 43, 44}) {
+            place(issue, "Ready", t0.plusSeconds(30));
+        }
+        clock.tick(t0.plusMinutes(1));
+
+        clock.tick(t0.plusMinutes(3).plusSeconds(1));
+
+        eventually(() -> assertThat(count("run where status = 'running'")).isEqualTo(2));
+        assertThat(get(project + "/activity").body()).containsOnlyOnce("Triage is waiting for a free slot.");
+
+        DOCKER.flag("go");
+        awaitRuns();
+        clock.tick(t0.plusMinutes(4));
+        awaitRuns();
+
+        assertThat(count("run")).isEqualTo(3);
+    }
+
+    // --- Quiet start, catching up, and age ---
+
+    @Test
+    void whatHappenedBeforeAnAgentStartedWatchingIsNotActedOn() {
+        agentOn("Review", "In review");
+        clock.tick(t0);
+        place(42, "Ready", ZonedDateTime.now().minusMinutes(10));
+        agentOn("Triage", "Ready");
+
+        clock.tick(t0.plusMinutes(1));
+        clock.tick(t0.plusMinutes(5));
+
+        assertThat(count("run")).isZero();
+        assertThat(get(project + "/activity").body()).contains("Ignored: happened before Triage started watching.");
+    }
+
+    @Test
+    void aMoveMissedWhileShiftleadWasOffIsActedOnWhenItIsBack() throws Exception {
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusHours(3));
+
+        clock.tick(t0.plusDays(2));
+        clock.tick(t0.plusDays(2).plusMinutes(3));
+        awaitRuns();
+
+        assertThat(count("run")).isEqualTo(1);
+    }
+
+    @Test
+    void somethingOlderThanAWeekIsNotedAndLeftAlone() {
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusHours(1));
+        comment(9001, 42, "octocat", "OWNER", "Anyone?", t0.plusHours(2));
+
+        clock.tick(t0.plusDays(8));
+        clock.tick(t0.plusDays(8).plusMinutes(5));
+
+        assertThat(count("run")).isZero();
+        assertThat(get(project + "/activity").body().split("Too old to act on\\.", -1)).hasSize(3);
+    }
+
+    // --- Run on everything in the column ---
+
+    @Test
+    void anAgentCanBeAskedToRunOnEverythingAlreadyInItsColumn() throws Exception {
+        place(42, "Ready", t0.minusHours(3));
+        place(43, "Ready", t0.minusHours(2));
+        place(44, "Backlog", t0.minusHours(1));
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        assertThat(get(agents).body()).contains("Run on all 2 in the column").contains("on all 2 issues in the column?");
+
+        HttpResponse<String> asked = post("/agents/" + agentId("Triage") + "/run-all");
+        awaitRuns();
+
+        assertThat(asked.uri().getPath()).isEqualTo(agents);
+        assertThat(jdbc.sql("select issue_number from run order by issue_number").query(Integer.class).list()).containsExactly(42, 43);
+        assertThat(get(project + "/activity").body()).contains("Asked to run Triage on the whole column");
+        assertThat(post("/agents/999/run-all").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void aScheduledAgentHasNoColumnToRunOn() {
+        long repo = jdbc.sql("select id from repo").query(Long.class).single();
+        post(agents, "name", "Sweep", "skill", "" + skill, "kind", "schedule", "repo", "" + repo, "cron", "@daily");
+
+        post("/agents/" + agentId("Sweep") + "/run-all");
+
+        assertThat(count("run")).isZero();
+        assertThat(get(agents).body()).doesNotContain("Run on all");
+    }
+
+    // --- One agent per column ---
+
+    @Test
+    void aColumnHasOneAgent() {
+        agentOn("Triage", "Ready");
+
+        HttpResponse<String> second = post(agents, "name", "Estimate", "skill", "" + skill, "kind", "state", "boardColumn", "Ready");
+
+        assertThat(second.statusCode()).isEqualTo(422);
+        assertThat(second.body()).contains("Another agent already works on that column.");
+        assertThat(post("/agents/" + agentId("Triage"), "name", "Triage 2", "skill", "" + skill, "kind", "state",
+                "boardColumn", "Ready").statusCode()).isEqualTo(200);
+    }
+
+    // --- Rules, and moving an issue on ---
+
+    @Test
+    void anAgentsRulesAreKeptAndShownAndOnlyColumnAgentsHaveThem() {
+        HttpResponse<String> created = post(agents, "name", "Developer", "skill", "" + skill, "kind", "state",
+                "boardColumn", "In progress",
+                "ruleStatus", " Done ", "ruleColumn", "In review",
+                "ruleStatus", "", "ruleColumn", "",
+                "ruleStatus", "Needs Answers", "ruleColumn", "Backlog");
+
+        assertThat(created.statusCode()).isEqualTo(200);
+        assertThat(jdbc.sql("select status || '>' || column_name from agent_rule order by rowid").query(String.class).list())
+                .containsExactly("done>In review", "needs answers>Backlog");
+        assertThat(get("/agents/" + agentId("Developer")).body())
+                .contains("value=\"done\"").contains("value=\"needs answers\"")
+                .containsPattern("value=\"In review\"[^>]*selected");
+
+        long repo = jdbc.sql("select id from repo").query(Long.class).single();
+        post("/agents/" + agentId("Developer"), "name", "Developer", "skill", "" + skill, "kind", "schedule",
+                "repo", "" + repo, "cron", "@daily", "ruleStatus", "done", "ruleColumn", "In review");
+
+        assertThat(count("agent_rule")).isZero();
+    }
+
+    @Test
+    void anAgentHasRoomForFourRulesAndAFifthIsNotKept() {
+        post(agents, "name", "Developer", "skill", "" + skill, "kind", "state", "boardColumn", "In progress",
+                "ruleStatus", "a", "ruleColumn", "Backlog", "ruleStatus", "b", "ruleColumn", "Ready",
+                "ruleStatus", "c", "ruleColumn", "In review", "ruleStatus", "d", "ruleColumn", "Done",
+                "ruleStatus", "e", "ruleColumn", "Backlog");
+
+        assertThat(jdbc.sql("select status from agent_rule order by rowid").query(String.class).list())
+                .containsExactly("a", "b", "c", "d");
+    }
+
+    @Test
+    void aRuleSentWithoutItsColumnIsRejectedNotACrash() {
+        HttpResponse<String> rejected = post(agents, "name", "Developer", "skill", "" + skill, "kind", "state",
+                "boardColumn", "In progress", "ruleStatus", "done");
+
+        assertThat(rejected.statusCode()).isEqualTo(422);
+        assertThat(rejected.body()).contains("Each rule needs one of the board&#39;s columns to move the issue to.");
+    }
+
+    @Test
+    void anAgentThatCannotStartOnAnIssueSaysWhyAndItCountsAgainstIt() {
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        GITHUB.respond(REPO + "/issues/42", 404, Map.of(), "{}");
+
+        clock.tick(t0.plusMinutes(3).plusSeconds(1));
+
+        assertThat(count("run")).isZero();
+        assertThat(get(project + "/activity").body())
+                .contains("Triage could not start: Could not read octocat/Hello-World#42. GitHub says not found");
+        assertThat(jdbc.sql("select failures from agent").query(Integer.class).single()).isEqualTo(1);
+        assertThat(count("issue_wake")).isZero();
+    }
+
+    @Test
+    void aRuleNeedsAStatusAndOneOfTheBoardsColumnsAndAStatusHasOneRule() {
+        assertThat(post(agents, "name", "A", "skill", "" + skill, "kind", "state", "boardColumn", "Ready",
+                "ruleStatus", "done", "ruleColumn", "Nowhere").body())
+                .contains("Each rule needs one of the board&#39;s columns to move the issue to.");
+        assertThat(post(agents, "name", "A", "skill", "" + skill, "kind", "state", "boardColumn", "Ready",
+                "ruleStatus", "", "ruleColumn", "Done").body())
+                .contains("Each rule needs a status of at most 60 characters.");
+        assertThat(post(agents, "name", "A", "skill", "" + skill, "kind", "state", "boardColumn", "Ready",
+                "ruleStatus", "done", "ruleColumn", "Done", "ruleStatus", "DONE", "ruleColumn", "Backlog").body())
+                .contains("A status can only have one rule.").contains("value=\"done\"");
+        assertThat(count("agent")).isZero();
+    }
+
+    @Test
+    void anAgentHandsAnIssueOnAndTheNextAgentStartsWithoutTheQuietWait() throws Exception {
+        developerAndReviewer();
+        place(42, "In progress", t0.minusHours(1));
+        clock.tick(t0);
+        endingWith("Status: done\\n\\nImplemented it.");
+
+        post("/agents/" + agentId("Developer") + "/run", "issue", "#42");
+        awaitRuns();
+
+        eventually(() -> assertThat(get(project + "/activity").body())
+                .contains("Developer moves it to In review")
+                .contains("Reviewer starts as soon as there is a free slot."));
+        GitHubStub.Request move = GITHUB.requests().stream()
+                .filter(request -> request.body().contains("updateProjectV2ItemFieldValue")).findFirst().orElseThrow();
+        assertThat(move.body()).contains("\"item\":\"item-42\"").contains("\"option\":\"opt_in_review\"")
+                .contains("\"board\":\"PVT_board7\"").contains("\"field\":\"PVTSSF_status\"");
+        assertThat(GITHUB.requests()).anyMatch(request -> request.method().equals("POST")
+                && request.path().endsWith("/issues/42/comments") && request.body().contains("Moved to **In review**.")
+                && request.body().contains("<!-- shiftlead:run:"));
+        assertThat(jdbc.sql("select column_name from board_item where issue_number = 42").query(String.class).single())
+                .isEqualTo("In review");
+
+        endingWith("Status: request changes\\n\\nThe test is missing.");
+        place(42, "In review", t0.plusSeconds(20));
+        clock.tick(t0.plusMinutes(1));
+        awaitRuns();
+
+        eventually(() -> assertThat(jdbc.sql("select agent_name || '|' || trigger from run order by id").query(String.class).list())
+                .containsExactly("Developer|manual", "Reviewer|board"));
+        eventually(() -> assertThat(jdbc.sql("select column_name from board_item where issue_number = 42").query(String.class).single())
+                .isEqualTo("In progress"));
+        assertThat(count("event where kind = 'entered'")).isZero();
+        assertThat(jdbc.sql("select hops from issue_hops").query(Integer.class).single()).isEqualTo(2);
+    }
+
+    @Test
+    void aConclusionWithoutARuleLeavesTheIssueWhereItIs() throws Exception {
+        developerAndReviewer();
+        place(42, "In progress", t0.minusHours(1));
+        clock.tick(t0);
+        endingWith("Status: needs answers\\n\\nWhich colour?");
+
+        post("/agents/" + agentId("Developer") + "/run", "issue", "#42");
+        awaitRuns();
+        Thread.sleep(300);
+
+        assertThat(GITHUB.requests()).noneMatch(request -> request.body().contains("updateProjectV2ItemFieldValue"));
+        assertThat(count("event")).isZero();
+    }
+
+    @Test
+    void theStatusIsReadFromTheFirstLineWhateverItsCase() {
+        assertThat(AgentMoves.status("STATUS:  Request Changes \nrest")).contains("request changes");
+        assertThat(AgentMoves.status("  Status: done")).contains("done");
+        assertThat(AgentMoves.status("Done.\nStatus: done")).isEmpty();
+        assertThat(AgentMoves.status("Status:")).isEmpty();
+        assertThat(AgentMoves.status("")).isEmpty();
+        assertThat(AgentMoves.status(null)).isEmpty();
+    }
+
+    @Test
+    void aFailedRunMovesNothing() throws Exception {
+        developerAndReviewer();
+        place(42, "In progress", t0.minusHours(1));
+        clock.tick(t0);
+        DOCKER.stream("stream-auth-failed.jsonl");
+
+        post("/agents/" + agentId("Developer") + "/run", "issue", "#42");
+        awaitRuns();
+        Thread.sleep(300);
+
+        assertThat(count("event")).isZero();
+    }
+
+    @Test
+    void anIssueAlreadyInTheColumnOrNotOnTheBoardIsNotMoved() throws Exception {
+        developerAndReviewer();
+        place(42, "In review", t0.minusHours(1));
+        clock.tick(t0);
+        endingWith("Status: done");
+
+        post("/agents/" + agentId("Developer") + "/run", "issue", "#42");
+        post("/agents/" + agentId("Developer") + "/run", "issue", "#43");
+        awaitRuns();
+        Thread.sleep(300);
+
+        assertThat(GITHUB.requests()).noneMatch(request -> request.body().contains("updateProjectV2ItemFieldValue"));
+    }
+
+    @Test
+    void afterSixMovesByAgentsTheNextIsRefusedAndTheIssueWaitsForAPerson() throws Exception {
+        developerAndReviewer();
+        place(42, "In progress", t0.minusHours(1));
+        clock.tick(t0);
+        long repo = jdbc.sql("select id from repo").query(Long.class).single();
+        jdbc.sql("insert into issue_hops (repo_id, issue_number, hops) values (?, 42, 6)").param(repo).update();
+        endingWith("Status: done");
+
+        post("/agents/" + agentId("Developer") + "/run", "issue", "#42");
+        awaitRuns();
+
+        eventually(() -> assertThat(get(project + "/activity").body())
+                .contains("Not moved: agents have passed this issue between them 6 times. It waits for a person."));
+        assertThat(GITHUB.requests()).noneMatch(request -> request.body().contains("updateProjectV2ItemFieldValue"));
+        assertThat(GITHUB.requests()).anyMatch(request -> request.method().equals("POST")
+                && request.body().contains("passed this issue between them 6 times")
+                && request.body().contains("stays in **In progress** until a person comments or moves it"));
+        assertThat(count("issue_wake")).isZero();
+    }
+
+    @Test
+    void fiveMovesAreStillAllowed() throws Exception {
+        developerAndReviewer();
+        place(42, "In progress", t0.minusHours(1));
+        clock.tick(t0);
+        long repo = jdbc.sql("select id from repo").query(Long.class).single();
+        jdbc.sql("insert into issue_hops (repo_id, issue_number, hops) values (?, 42, 5)").param(repo).update();
+        endingWith("Status: done");
+
+        post("/agents/" + agentId("Developer") + "/run", "issue", "#42");
+        awaitRuns();
+
+        eventually(() -> assertThat(jdbc.sql("select hops from issue_hops").query(Integer.class).single()).isEqualTo(6));
+    }
+
+    @Test
+    void anythingAPersonDoesLetsTheAgentsStartAfresh() {
+        developerAndReviewer();
+        place(42, "In progress", t0.minusHours(1));
+        place(43, "In progress", t0.minusHours(1));
+        clock.tick(t0);
+        long repo = jdbc.sql("select id from repo").query(Long.class).single();
+        jdbc.sql("insert into issue_hops (repo_id, issue_number, hops) values (?, 42, 6), (?, 43, 6)").params(repo, repo).update();
+
+        comment(9001, 42, "octocat", "OWNER", "Try once more.", t0.plusSeconds(30));
+        place(43, "In review", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+
+        assertThat(count("issue_hops")).isZero();
+    }
+
+    @Test
+    void aStrangersCommentDoesNotLetTheAgentsStartAfresh() {
+        developerAndReviewer();
+        place(42, "In progress", t0.minusHours(1));
+        clock.tick(t0);
+        long repo = jdbc.sql("select id from repo").query(Long.class).single();
+        jdbc.sql("insert into issue_hops (repo_id, issue_number, hops) values (?, 42, 6)").param(repo).update();
+
+        comment(9001, 42, "drive-by", "NONE", "Keep going!", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+
+        assertThat(count("issue_hops")).isEqualTo(1);
+    }
+
+    @Test
+    void aMoveGitHubRefusesIsSaidInTheTrailAndTheRunStillStands() throws Exception {
+        developerAndReviewer();
+        place(42, "In progress", t0.minusHours(1));
+        clock.tick(t0);
+        GITHUB.respondToBody("POST", "/graphql", "updateProjectV2ItemFieldValue", 200,
+                "{\"data\": {\"updateProjectV2ItemFieldValue\": null}, \"errors\": [{\"type\": \"FORBIDDEN\"}]}");
+        endingWith("Status: done");
+
+        post("/agents/" + agentId("Developer") + "/run", "issue", "#42");
+        awaitRuns();
+
+        eventually(() -> assertThat(get(project + "/activity").body())
+                .contains("Not moved: GitHub rejected the token")
+                .contains("Projects: Read and write under Organization permissions"));
+        assertThat(jdbc.sql("select status from run").query(String.class).single()).isEqualTo("succeeded");
+        assertThat(jdbc.sql("select column_name from board_item where issue_number = 42").query(String.class).single())
+                .isEqualTo("In progress");
+        assertThat(count("issue_hops")).isZero();
+    }
+
+    @Test
+    void aRuleForAColumnTheBoardNoLongerHasMovesNothing() throws Exception {
+        developerAndReviewer();
+        place(42, "In progress", t0.minusHours(1));
+        clock.tick(t0);
+        jdbc.sql("update agent_rule set column_name = 'Gone' where status = 'done'").update();
+        endingWith("Status: done");
+
+        post("/agents/" + agentId("Developer") + "/run", "issue", "#42");
+        awaitRuns();
+
+        eventually(() -> assertThat(get(project + "/activity").body())
+                .contains("Not moved: the board has no column called Gone."));
+    }
+
+    @Test
+    void aMoveToAColumnNobodyWorksOnSaysSo() throws Exception {
+        developerAndReviewer();
+        place(42, "In review", t0.minusHours(1));
+        clock.tick(t0);
+        endingWith("Status: approve");
+
+        post("/agents/" + agentId("Reviewer") + "/run", "issue", "#42");
+        awaitRuns();
+
+        eventually(() -> assertThat(get(project + "/activity").body()).contains("Moved. No agent works on Done."));
+    }
+
+    @Test
+    void theActivityOfAnUnknownProjectIsNotFound() {
+        assertThat(get("/projects/999/activity").statusCode()).isEqualTo(404);
+    }
+
+    // --- Helpers ---
+
+    private void developerAndReviewer() {
+        post(agents, "name", "Developer", "skill", "" + skill, "kind", "state", "boardColumn", "In progress",
+                "ruleStatus", "done", "ruleColumn", "In review");
+        post(agents, "name", "Reviewer", "skill", "" + skill, "kind", "state", "boardColumn", "In review",
+                "ruleStatus", "approve", "ruleColumn", "Done", "ruleStatus", "request changes", "ruleColumn", "In progress");
+    }
+
+    /** Makes the next agent run end with this closing message. */
+    private void endingWith(String result) {
+        DOCKER.reset();
+        DOCKER.agent("echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"" + result + "\"}'");
+    }
+
+    private void agentOn(String name, String column) {
+        HttpResponse<String> created = post(agents, "name", name, "skill", "" + skill, "kind", "state", "boardColumn", column);
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
+    }
+
+    private long agentId(String name) {
+        return jdbc.sql("select id from agent where name = ?").param(name).query(Long.class).single();
+    }
+
+    /** Puts an issue in a column of the stubbed board, as if a person had dragged it there. */
+    private void place(int issue, String column, ZonedDateTime when) {
+        onBoard.put(issue, column);
+        since.put(issue, when);
+        showBoard();
+    }
+
+    private void showBoard() {
+        StringBuilder items = new StringBuilder();
+        onBoard.forEach((issue, column) -> items.append(items.isEmpty() ? "" : ",")
+                .append("{\"id\": \"item-").append(issue).append("\", \"content\": {\"__typename\": \"Issue\", \"number\": ")
+                .append(issue).append(", \"repository\": {\"nameWithOwner\": \"octocat/Hello-World\"}},")
+                .append(" \"fieldValueByName\": {\"name\": \"").append(column).append("\", \"updatedAt\": \"")
+                .append(since.get(issue).toInstant()).append("\"}}"));
+        GITHUB.respond("POST", "/graphql", 200, Map.of(), "{\"data\": {\"organization\": {\"projectV2\": {"
+                + "\"id\": \"PVT_board7\", \"field\": {\"id\": \"PVTSSF_status\", \"options\": ["
+                + "{\"id\": \"opt_backlog\", \"name\": \"Backlog\"}, {\"id\": \"opt_ready\", \"name\": \"Ready\"},"
+                + "{\"id\": \"opt_in_progress\", \"name\": \"In progress\"}, {\"id\": \"opt_in_review\", \"name\": \"In review\"},"
+                + "{\"id\": \"opt_done\", \"name\": \"Done\"}]},"
+                + "\"items\": {\"pageInfo\": {\"hasNextPage\": false, \"endCursor\": null}, \"nodes\": [" + items + "]}}}}}");
+    }
+
+    /** Adds a comment to what the stubbed repo answers with. */
+    private void comment(long id, int issue, String author, String association, String body, ZonedDateTime when) {
+        comments.add("{\"id\": " + id + ", \"issue_url\": \"https://api.github.com/repos/octocat/Hello-World/issues/" + issue
+                + "\", \"author_association\": \"" + association + "\", \"created_at\": \"" + when.toInstant()
+                + "\", \"body\": \"" + body + "\", \"user\": {\"login\": \"" + author + "\"}}");
+        GITHUB.respond(REPO + "/issues/comments", 200, Map.of(), "[" + String.join(",", comments) + "]");
+    }
+}
