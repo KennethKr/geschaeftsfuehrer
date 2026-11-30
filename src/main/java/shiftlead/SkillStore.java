@@ -9,7 +9,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 class SkillStore {
 
-    private static final String SELECT = "select id, name, description, instructions from skill";
+    private static final String SELECT = "select id, name, description, instructions, model from skill";
 
     private final JdbcClient jdbc;
 
@@ -27,15 +27,16 @@ class SkillStore {
 
     /** False when another skill already has the name. */
     boolean create(SkillForm skill) {
-        return jdbc.sql("insert into skill (name, description, instructions) values (?, ?, ?) on conflict do nothing")
-                .params(skill.name(), skill.description(), skill.instructions())
+        return jdbc.sql("insert into skill (name, description, instructions, model) values (?, ?, ?, ?)"
+                        + " on conflict do nothing")
+                .params(skill.name(), skill.description(), skill.instructions(), skill.modelOrNull())
                 .update() == 1;
     }
 
     /** False when another skill already has the name. */
     boolean update(long id, SkillForm skill) {
-        return jdbc.sql("update or ignore skill set name = ?, description = ?, instructions = ? where id = ?")
-                .params(skill.name(), skill.description(), skill.instructions(), id)
+        return jdbc.sql("update or ignore skill set name = ?, description = ?, instructions = ?, model = ? where id = ?")
+                .params(skill.name(), skill.description(), skill.instructions(), skill.modelOrNull(), id)
                 .update() == 1;
     }
 

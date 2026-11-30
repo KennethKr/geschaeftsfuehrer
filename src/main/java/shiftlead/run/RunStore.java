@@ -26,11 +26,11 @@ public class RunStore {
      */
     public Run startOrJoin(NewRun run) {
         Long inserted = jdbc.sql("insert or ignore into run (project_id, repo_id, issue_number, issue_title,"
-                        + " issue_url, target_branch, skill_name, skill_description, skill_instructions, trigger,"
-                        + " status) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running') returning id")
+                        + " issue_url, target_branch, skill_name, skill_description, skill_instructions, model,"
+                        + " trigger, status) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running') returning id")
                 .params(run.projectId(), run.repoId(), run.issueNumber(), run.issueTitle(), run.issueUrl(),
                         run.targetBranch(), run.skillName(), run.skillDescription(), run.skillInstructions(),
-                        run.trigger())
+                        run.model(), run.trigger())
                 .query(Long.class).optional().orElse(null);
         if (inserted != null) {
             return run(inserted).orElseThrow();
@@ -91,7 +91,7 @@ public class RunStore {
         return new Run(row.getLong("id"), row.getLong("project_id"), row.getLong("repo_id"),
                 row.getString("repo_name"), (Integer) row.getObject("issue_number"), row.getString("issue_title"),
                 row.getString("issue_url"), row.getString("target_branch"), row.getString("skill_name"), row.getString("skill_description"),
-                row.getString("skill_instructions"), row.getString("trigger"),
+                row.getString("skill_instructions"), row.getString("model"), row.getString("trigger"),
                 RunStatus.ofStored(row.getString("status")), row.getString("detail"), row.getString("result"),
                 row.getString("comment_url"), row.getString("pull_request_url"), row.getString("branch"),
                 row.getString("started_at"), row.getString("finished_at"));

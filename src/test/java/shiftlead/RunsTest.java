@@ -769,6 +769,49 @@ class RunsTest extends AppTestBase {
         assertNothingSent();
     }
 
+    // --- Choosing the model ---
+
+    @Test
+    void aRunUsesItsSkillsModel() throws Exception {
+        post("/skills/" + skill, "name", "triage", "description", "Sorts new issues.", "instructions", "Read it.", "model", "haiku");
+
+        long run = startRun(ISSUE_URL);
+        awaitFinished(run);
+
+        assertThat(String.join("\n", DOCKER.calls())).contains("--env ANTHROPIC_MODEL=haiku");
+        assertThat(get("/runs/" + run).body()).containsSubsequence("<dt>Model</dt>", "haiku");
+        assertThat(get(project).body()).contains("placeholder=\"the skill's model\"");
+    }
+
+    @Test
+    void aRunCanOverrideTheSkillsModel() throws Exception {
+        post("/skills/" + skill, "name", "triage", "description", "Sorts new issues.", "instructions", "Read it.", "model", "haiku");
+
+        HttpResponse<String> started = post(project + "/runs", "issue", ISSUE_URL, "skill", Long.toString(skill), "model", " opus ");
+        long run = Long.parseLong(started.uri().getPath().substring("/runs/".length()));
+        awaitFinished(run);
+
+        assertThat(String.join("\n", DOCKER.calls())).contains("--env ANTHROPIC_MODEL=opus").doesNotContain("ANTHROPIC_MODEL=haiku");
+        assertThat(jdbc.sql("select model from run").query(String.class).single()).isEqualTo("opus");
+    }
+
+    @Test
+    void withoutAnyModelTheCliDecidesAndTheRunSaysSo() throws Exception {
+        long run = startRun(ISSUE_URL);
+        awaitFinished(run);
+
+        assertThat(String.join("\n", DOCKER.calls())).doesNotContain("ANTHROPIC_MODEL");
+        assertThat(get("/runs/" + run).body()).containsSubsequence("<dt>Model</dt>", "the CLI&#39;s default");
+    }
+
+    @Test
+    void aRunsModelMustBeAModelName() {
+        HttpResponse<String> rejected = post(project + "/runs", "issue", ISSUE_URL, "skill", Long.toString(skill), "model", "$(whoami)");
+
+        assertRejected(rejected, "does not look like a model name");
+        assertThat(rejected.body()).contains("value=\"$(whoami)\"");
+    }
+
     // --- A repo's own image ---
 
     @Test

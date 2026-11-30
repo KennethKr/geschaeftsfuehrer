@@ -6,9 +6,11 @@ import shiftlead.github.RepoRef;
 /**
  * Everything needed to start a run. The start form builds one today; agents will build
  * the same thing, so nothing about starting a run lives in the UI.
+ *
+ * @param model the model to run on, or null to leave it to the Claude CLI
  */
-public record RunRequest(long projectId, long repoId, RepoRef repo, String image, Target target, String skillName,
-        String skillDescription, String skillInstructions, String trigger) {
+public record RunRequest(long projectId, long repoId, RepoRef repo, String image, String model, Target target,
+        String skillName, String skillDescription, String skillInstructions, String trigger) {
 
     /** What a run works on. */
     public sealed interface Target {
@@ -24,9 +26,9 @@ public record RunRequest(long projectId, long repoId, RepoRef repo, String image
         return switch (target) {
             case Target.OnIssue onIssue -> new NewRun(projectId, repoId, onIssue.issue().number(),
                     onIssue.issue().title(), onIssue.issue().htmlUrl(), null, skillName, skillDescription,
-                    skillInstructions, trigger);
+                    skillInstructions, model, trigger);
             case Target.OnBranch onBranch -> new NewRun(projectId, repoId, null, null, null, onBranch.branch(),
-                    skillName, skillDescription, skillInstructions, trigger);
+                    skillName, skillDescription, skillInstructions, model, trigger);
         };
     }
 }

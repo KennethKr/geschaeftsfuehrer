@@ -39,7 +39,7 @@ class DockerSandboxTest {
                 Files.createDirectories(temp.resolve("run/repo")),
                 Files.createDirectories(temp.resolve("run/input")),
                 Files.createDirectories(temp.resolve("run/skills")),
-                Files.createDirectories(temp.resolve("run/issues")));
+                Files.createDirectories(temp.resolve("run/issues")), null);
     }
 
     DockerSandbox sandbox(Limits limits) {
@@ -93,6 +93,15 @@ class DockerSandboxTest {
     }
 
     @Test
+    void aChosenModelReachesTheAgentThroughTheEnvironmentAndNoChoiceLeavesItToTheCli() {
+        Job onHaiku = new Job(7, job.image(), job.repo(), job.input(), job.skills(), job.issues(), "haiku");
+
+        assertThat(DockerSandbox.runCommand("docker", onHaiku)).containsSubsequence("--env", "ANTHROPIC_MODEL=haiku");
+        assertThat(DockerSandbox.runCommand("docker", onHaiku).getLast()).doesNotContain("haiku");
+        assertThat(DockerSandbox.runCommand("docker", job)).noneMatch(part -> part.contains("ANTHROPIC_MODEL"));
+    }
+
+    @Test
     void theAgentRunsHeadlessWithoutPromptsOrToolsThatWaitForAResume() {
         String agent = DockerSandbox.runCommand("docker", job).getLast();
 
@@ -106,7 +115,7 @@ class DockerSandboxTest {
 
     @Test
     void theStandInRefusesRelativeFoldersLikeRealDockerDoes() throws Exception {
-        Job relative = new Job(7, DockerSandbox.DEFAULT_IMAGE, Path.of("data/runs/7/repo"), job.input(), job.skills(), job.issues());
+        Job relative = new Job(7, DockerSandbox.DEFAULT_IMAGE, Path.of("data/runs/7/repo"), job.input(), job.skills(), job.issues(), null);
 
         Exit exit = sandbox(GENEROUS).run(relative, printed::add, () -> false);
 

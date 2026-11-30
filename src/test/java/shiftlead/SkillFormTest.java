@@ -35,6 +35,24 @@ class SkillFormTest {
                 .contains("at most 1024");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  ", "haiku", "opus", "sonnet", "claude-sonnet-5-5", "claude-haiku-4-5-20251001", "opus[1m]", " opus "})
+    void aModelIsOptionalAndMayBeAShortNameOrAFullId(String model) {
+        assertThat(new SkillForm("triage", "Sorts.", "Do it.", model).problems()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"opus; rm -rf /", "$(whoami)", "a b", "-opus", "--model=x", "opus`id`", "x'y", "x\"y", "ü"})
+    void aModelIsNeverSomethingAShellOrAnOptionParserWouldAct(String model) {
+        assertThat(new SkillForm("triage", "Sorts.", "Do it.", model).problems()).containsOnlyKeys("model");
+    }
+
+    @Test
+    void aModelNameCanBeAtMost100Characters() {
+        assertThat(new SkillForm("triage", "Sorts.", "Do it.", "m".repeat(100)).problems()).isEmpty();
+        assertThat(new SkillForm("triage", "Sorts.", "Do it.", "m".repeat(101)).problems()).containsOnlyKeys("model");
+    }
+
     @Test
     void surroundingWhitespaceIsNotPartOfWhatWasTyped() {
         SkillForm form = new SkillForm("  triage ", " Sorts new issues. ", "\n# Triage\n\nRead the issue.\n\n");

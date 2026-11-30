@@ -40,8 +40,9 @@ class SkillController {
 
     @PostMapping("/skills")
     String create(@RequestParam String name, @RequestParam String description, @RequestParam String instructions,
-            Model model, HttpServletResponse response) {
-        return save(null, new SkillForm(name, description, instructions), store::create, model, response);
+            @RequestParam(name = "model", defaultValue = "") String runsOn, Model model,
+            HttpServletResponse response) {
+        return save(null, new SkillForm(name, description, instructions, runsOn), store::create, model, response);
     }
 
     @GetMapping("/skills/{skillId}")
@@ -51,9 +52,10 @@ class SkillController {
 
     @PostMapping("/skills/{skillId}")
     String update(@PathVariable long skillId, @RequestParam String name, @RequestParam String description,
-            @RequestParam String instructions, Model model, HttpServletResponse response) {
+            @RequestParam String instructions, @RequestParam(name = "model", defaultValue = "") String runsOn,
+            Model model, HttpServletResponse response) {
         existing(store.skill(skillId));
-        return save(skillId, new SkillForm(name, description, instructions),
+        return save(skillId, new SkillForm(name, description, instructions, runsOn),
                 form -> store.update(skillId, form), model, response);
     }
 

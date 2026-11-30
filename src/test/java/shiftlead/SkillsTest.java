@@ -65,6 +65,30 @@ class SkillsTest extends AppTestBase {
     }
 
     @Test
+    void aSkillCanNameTheModelItRunsOn() {
+        post("/skills", "name", "triage", "description", "Sorts.", "instructions", "Do it.", "model", " haiku ");
+        long skill = onlySkillId();
+
+        assertThat(get("/skills/" + skill).body()).contains("name=\"model\"").contains("value=\"haiku\"")
+                .contains("<option value=\"opus\"");
+        assertThat(get("/skills").body()).contains("haiku");
+
+        post("/skills/" + skill, "name", "triage", "description", "Sorts.", "instructions", "Do it.", "model", "");
+
+        assertThat(jdbc.sql("select model from skill").query(String.class).optional()).isEmpty();
+    }
+
+    @Test
+    void aSkillWithAModelThatIsNotAModelNameIsRejected() {
+        HttpResponse<String> rejected = post("/skills", "name", "triage", "description", "Sorts.",
+                "instructions", "Do it.", "model", "opus; rm -rf /");
+
+        assertThat(rejected.statusCode()).isEqualTo(422);
+        assertThat(rejected.body()).contains("does not look like a model name").contains("value=\"opus; rm -rf /\"");
+        assertThat(count("skill")).isZero();
+    }
+
+    @Test
     void aSkillCanBeEditedAndRenamed() {
         long skill = createTriage();
 

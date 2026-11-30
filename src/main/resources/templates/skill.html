@@ -25,6 +25,18 @@
         <p class="hint">Markdown. This becomes the body of the skill's SKILL.md.</p>
         <p class="problem" th:if="${problems['instructions']}" th:text="${problems['instructions']}">problem</p>
 
+        <label>Model
+            <input name="model" maxlength="100" autocomplete="off" list="models" placeholder="the CLI's default"
+                   th:value="${form.model()}">
+        </label>
+        <datalist id="models">
+            <option value="opus"></option>
+            <option value="sonnet"></option>
+            <option value="haiku"></option>
+        </datalist>
+        <p class="hint">Optional. A short name follows new versions; a full model id pins one. A run can override it.</p>
+        <p class="problem" th:if="${problems['model']}" th:text="${problems['model']}">problem</p>
+
         <button>Save</button>
     </form>
     <form method="post" th:if="${skillId} != null" th:action="@{/skills/{id}/delete(id=${skillId})}"

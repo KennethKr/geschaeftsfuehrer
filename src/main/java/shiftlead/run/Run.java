@@ -6,7 +6,7 @@ package shiftlead.run;
  */
 public record Run(long id, long projectId, long repoId, String repo, Integer issueNumber, String issueTitle,
         String issueUrl, String targetBranch, String skillName, String skillDescription, String skillInstructions,
-        String trigger, RunStatus status, String detail, String result, String commentUrl, String pullRequestUrl,
+        String model, String trigger, RunStatus status, String detail, String result, String commentUrl, String pullRequestUrl,
         String branch, String startedAt, String finishedAt) {
 
     public boolean running() {

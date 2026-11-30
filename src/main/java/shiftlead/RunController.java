@@ -22,6 +22,7 @@ import shiftlead.github.GitHubRepo;
 import shiftlead.github.GitHubResult;
 import shiftlead.github.Issue;
 import shiftlead.github.IssueRef;
+import shiftlead.run.ModelName;
 import shiftlead.run.Run;
 import shiftlead.run.RunLog;
 import shiftlead.run.RunRequest;
@@ -72,21 +73,24 @@ class RunController {
     String start(@PathVariable long projectId, @RequestParam(defaultValue = "") String issue,
             @RequestParam(name = "repo", required = false) Long repoId,
             @RequestParam(defaultValue = "") String branch,
-            @RequestParam(name = "skill", required = false) Long skillId, Model model, HttpServletResponse response) {
+            @RequestParam(name = "skill", required = false) Long skillId,
+            @RequestParam(name = "model", defaultValue = "") String runsOn, Model model,
+            HttpServletResponse response) {
         Project project = existing(projects.project(projectId));
         try {
             Skill skill = need(Optional.ofNullable(skillId).flatMap(skills::skill), "Choose a skill.");
             List<Repo> repos = projects.reposOf(projectId);
             Where where = issue.isBlank() ? onRepo(repoId, branch, repos) : onIssue(issue, repos);
             Run run = service.start(new RunRequest(projectId, where.repo().id(), where.repo().ref(),
-                    where.repo().imageOrDefault(), where.target(), skill.name(), skill.description(),
-                    skill.instructions(), "manual"));
+                    where.repo().imageOrDefault(), modelFor(runsOn, skill), where.target(), skill.name(),
+                    skill.description(), skill.instructions(), "manual"));
             return "redirect:/runs/" + run.id();
         } catch (Rejected rejected) {
             Pages.rejected(response);
             model.addAttribute("runProblem", rejected.getMessage());
             model.addAttribute("typedIssue", issue);
             model.addAttribute("typedBranch", branch);
+            model.addAttribute("typedModel", runsOn);
             page.fill(project, model);
             return ProjectPage.VIEW;
         }
@@ -130,6 +134,18 @@ class RunController {
         existing(runs.run(runId));
         service.requestStop(runId);
         return "redirect:/runs/" + runId;
+    }
+
+    /** The model chosen for this run, or else the skill's; null leaves it to the CLI. */
+    private static String modelFor(String typed, Skill skill) {
+        String chosen = typed.strip();
+        if (chosen.isEmpty()) {
+            return skill.model();
+        }
+        if (!ModelName.valid(chosen)) {
+            throw new Rejected(ModelName.PROBLEM);
+        }
+        return chosen;
     }
 
     /** Which repo a run is on, and what it works on there. */

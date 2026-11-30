@@ -59,6 +59,13 @@
                 <option th:each="skill : ${skills}" th:value="${skill.id()}" th:text="${skill.name()}">skill</option>
             </select>
         </label>
+        <label>Model <input name="model" maxlength="100" autocomplete="off" list="models"
+                            placeholder="the skill's model" th:value="${typedModel}"></label>
+        <datalist id="models">
+            <option value="opus"></option>
+            <option value="sonnet"></option>
+            <option value="haiku"></option>
+        </datalist>
         <button>Run now</button>
         <p class="problem" th:if="${runProblem}" th:text="${runProblem}">problem</p>
     </form>

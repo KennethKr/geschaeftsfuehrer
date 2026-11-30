@@ -230,7 +230,7 @@ public class RunService {
     private Job job(long runId, RunRequest request, Checkout checkout) {
         Path directory = log.directory(runId);
         return new Job(runId, request.image(), checkout.repo(), directory.resolve("input"),
-                directory.resolve("skills"), directory.resolve("issues"));
+                directory.resolve("skills"), directory.resolve("issues"), request.model());
     }
 
     /**
