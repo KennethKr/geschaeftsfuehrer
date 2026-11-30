@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -22,7 +23,8 @@ import shiftlead.github.TokenSource;
  * <p>The agent works in {@code repo}, which the host must treat as untrusted afterwards: its
  * git config and hooks are the agent's. So the host never runs git inside it. Commits are
  * fetched out of it into {@code outbox}, a bare repo the host created, and pushed from there
- * to a URL the host chose.
+ * to a URL the host chose. The outbox is always named outright with {@code --git-dir}: git
+ * refuses to discover a bare repo from the working directory when it is set to be strict.
  */
 @Component
 public class GitWorkspace {
@@ -80,16 +82,18 @@ public class GitWorkspace {
     public int collect(Checkout checkout) throws GitFailed {
         String ref = "refs/heads/" + checkout.branch();
         git("init", Map.of(), null, "init", "--quiet", "--bare", checkout.outbox().toString());
-        git("fetch", Map.of(), checkout.outbox(),
-                "fetch", "--quiet", "--no-tags", checkout.repo().toString(), "+HEAD:" + ref);
-        return Integer.parseInt(git("rev-list", Map.of(), checkout.outbox(),
-                "rev-list", "--count", checkout.base() + ".." + ref).strip());
+        String outbox = "--git-dir=" + checkout.outbox();
+        git("fetch", Map.of(), null,
+                outbox, "fetch", "--quiet", "--no-tags", checkout.repo().toString(), "+HEAD:" + ref);
+        return Integer.parseInt(git("rev-list", Map.of(), null,
+                outbox, "rev-list", "--count", checkout.base() + ".." + ref).strip());
     }
 
     /** Pushes the collected commits as a new branch. Never forces. */
     public void push(RepoRef repo, Checkout checkout) throws GitFailed {
         String ref = "refs/heads/" + checkout.branch();
-        git("push", authentication(tokens.token()), checkout.outbox(), "push", "--quiet", url(repo), ref + ":" + ref);
+        git("push", authentication(tokens.token()), null,
+                "--git-dir=" + checkout.outbox(), "push", "--quiet", url(repo), ref + ":" + ref);
     }
 
     /** The token as an HTTP header, handed to git through its environment so it never reaches a command line. */
@@ -99,10 +103,31 @@ public class GitWorkspace {
         }
         String basic = Base64.getEncoder()
                 .encodeToString(("x-access-token:" + token.get()).getBytes(StandardCharsets.UTF_8));
-        return Map.of(
-                "GIT_CONFIG_COUNT", "1",
-                "GIT_CONFIG_KEY_0", "http.extraHeader",
-                "GIT_CONFIG_VALUE_0", "Authorization: Basic " + basic);
+        return Map.of("http.extraHeader", "Authorization: Basic " + basic);
+    }
+
+    /**
+     * The environment every git command of the daemon runs in: its own settings and nothing else.
+     * The developer's git config (URL rewrites, signing, helpers) must not steer the daemon, and
+     * git must behave the same on every machine. Bare repos are only used when named outright,
+     * the strict setting newer gits default to.
+     */
+    static Map<String, String> environment(Map<String, String> settings) {
+        Map<String, String> all = new LinkedHashMap<>();
+        all.put("safe.bareRepository", "explicit");
+        all.putAll(settings);
+        Map<String, String> environment = new HashMap<>();
+        environment.put("GIT_CONFIG_GLOBAL", "/dev/null");
+        environment.put("GIT_CONFIG_NOSYSTEM", "1");
+        environment.put("GIT_TERMINAL_PROMPT", "0");
+        environment.put("GIT_CONFIG_COUNT", Integer.toString(all.size()));
+        int index = 0;
+        for (Map.Entry<String, String> setting : all.entrySet()) {
+            environment.put("GIT_CONFIG_KEY_" + index, setting.getKey());
+            environment.put("GIT_CONFIG_VALUE_" + index, setting.getValue());
+            index++;
+        }
+        return environment;
     }
 
     private String url(RepoRef repo) {
@@ -122,13 +147,8 @@ public class GitWorkspace {
             String... arguments) throws GitFailed {
         List<String> command = new ArrayList<>(List.of("git"));
         command.addAll(List.of(arguments));
-        Map<String, String> environment = new HashMap<>(extra);
-        // The developer's own git config (URL rewrites, signing, helpers) must not steer the daemon.
-        environment.put("GIT_CONFIG_GLOBAL", "/dev/null");
-        environment.put("GIT_CONFIG_NOSYSTEM", "1");
-        environment.put("GIT_TERMINAL_PROMPT", "0");
         try {
-            return Processes.run(command, environment, directory);
+            return Processes.run(command, environment(extra), directory);
         } catch (IOException e) {
             throw new GitFailed("git " + step + " could not start: " + e.getMessage());
         } catch (InterruptedException e) {

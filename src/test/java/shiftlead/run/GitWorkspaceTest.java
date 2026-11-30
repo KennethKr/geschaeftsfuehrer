@@ -182,12 +182,23 @@ class GitWorkspaceTest {
 
     @Test
     void theTokenTravelsAsAnEnvironmentHeaderNeverInTheUrl() {
-        Map<String, String> environment = GitWorkspace.authentication(Optional.of("s3cret"));
+        Map<String, String> environment = GitWorkspace.environment(GitWorkspace.authentication(Optional.of("s3cret")));
 
         // base64("x-access-token:s3cret")
-        assertThat(environment).containsEntry("GIT_CONFIG_KEY_0", "http.extraHeader")
-                .containsEntry("GIT_CONFIG_VALUE_0", "Authorization: Basic eC1hY2Nlc3MtdG9rZW46czNjcmV0")
-                .containsEntry("GIT_CONFIG_COUNT", "1");
+        assertThat(environment).containsEntry("GIT_CONFIG_KEY_1", "http.extraHeader")
+                .containsEntry("GIT_CONFIG_VALUE_1", "Authorization: Basic eC1hY2Nlc3MtdG9rZW46czNjcmV0")
+                .containsEntry("GIT_CONFIG_COUNT", "2");
         assertThat(GitWorkspace.authentication(Optional.empty())).isEmpty();
+    }
+
+    @Test
+    void theDaemonsGitIgnoresTheDevelopersConfigAndIsStrictAboutBareRepos() {
+        assertThat(GitWorkspace.environment(Map.of()))
+                .containsEntry("GIT_CONFIG_GLOBAL", "/dev/null")
+                .containsEntry("GIT_CONFIG_NOSYSTEM", "1")
+                .containsEntry("GIT_TERMINAL_PROMPT", "0")
+                .containsEntry("GIT_CONFIG_COUNT", "1")
+                .containsEntry("GIT_CONFIG_KEY_0", "safe.bareRepository")
+                .containsEntry("GIT_CONFIG_VALUE_0", "explicit");
     }
 }
