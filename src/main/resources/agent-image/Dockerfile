@@ -18,7 +18,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # Pinned, so runs do not change behaviour when a new release lands. Bump deliberately.
-ARG CLAUDE_CODE_VERSION=2.1.243
+ARG CLAUDE_CODE_VERSION=2.1.332
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
 
 # crapper (risky functions), dryer (duplication) and mutator (mutation testing), pinned to
