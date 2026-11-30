@@ -67,13 +67,13 @@ class AgentStore {
     /** False when the project already has an agent with that name. Scheduled moments before {@code now} are not owed. */
     boolean create(long projectId, AgentForm form, Instant now) {
         return save("insert or ignore into agent (name, skill_id, instructions, model, kind, repo_id, branch, cron,"
-                + " board_column, eager, last_due_at, project_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", form, now, projectId);
+                + " board_column, eager, remembers, last_due_at, project_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", form, now, projectId);
     }
 
     /** False when another agent in the project has that name. A changed schedule starts counting from {@code now}. */
     boolean update(long id, AgentForm form, Instant now) {
         return save("update or ignore agent set name = ?, skill_id = ?, instructions = ?, model = ?, kind = ?,"
-                + " repo_id = ?, branch = ?, cron = ?, board_column = ?, eager = ?, last_due_at = ? where id = ?", form, now, id);
+                + " repo_id = ?, branch = ?, cron = ?, board_column = ?, eager = ?, remembers = ?, last_due_at = ? where id = ?", form, now, id);
     }
 
     /** Writes the form's fields in the one order both statements use, keeping only its own kind's fields. */
@@ -83,7 +83,7 @@ class AgentStore {
                 .params(form.name(), form.skillId(), form.instructions(), orNull(form.model()), form.kind(),
                         scheduled ? form.repoId() : null, scheduled ? orNull(form.branch()) : null,
                         scheduled ? form.cron() : null, scheduled ? null : form.boardColumn(),
-                        !scheduled && form.eager() ? 1 : 0, now.toString(), key)
+                        !scheduled && form.eager() ? 1 : 0, !scheduled && form.remembers() ? 1 : 0, now.toString(), key)
                 .update() == 1;
     }
 
@@ -128,6 +128,6 @@ class AgentStore {
                 row.getString("model"), row.getString("kind"), repo,
                 row.getString("repo_name"), row.getString("branch"), row.getString("cron"),
                 row.getString("board_column"), row.getBoolean("enabled"), row.getInt("failures"),
-                row.getString("disabled_reason"), row.getString("last_due_at"), row.getBoolean("eager"));
+                row.getString("disabled_reason"), row.getString("last_due_at"), row.getBoolean("eager"), row.getBoolean("remembers"));
     }
 }

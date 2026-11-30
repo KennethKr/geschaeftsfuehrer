@@ -40,6 +40,12 @@
                   onsubmit="return confirm(this.dataset.confirm)">
                 <button th:text="'Run on all ' + ${row.inColumn()} + ' in the column'">Run on all 3 in the column</button>
             </form>
+            <form class="inline" method="post" th:if="${row.conversations() > 0}"
+                  th:action="@{/agents/{id}/forget(id=${agent.id()})}"
+                  data-confirm="Forget what this agent remembers? Its next run on each issue reads the thread afresh."
+                  onsubmit="return confirm(this.dataset.confirm)">
+                <button class="quiet" th:text="'Forget ' + ${row.conversations()} + (${row.conversations()} == 1 ? ' conversation' : ' conversations')">Forget 1 conversation</button>
+            </form>
             </div>
         </li>
     </ul>

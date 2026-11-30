@@ -134,4 +134,21 @@ class AgentEventsTest {
             throw new UncheckedIOException(e);
         }
     }
+
+    @Test
+    void theLineThatStartsTheAgentNamesItsSessionWhenTheNameLooksLikeOne() {
+        assertThat(AgentEvents.read("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"ad3e3291-7762-40a8-85d6-93bba0421692\"}").session())
+                .contains("ad3e3291-7762-40a8-85d6-93bba0421692");
+        assertThat(AgentEvents.read("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"x; rm -rf /\"}").session()).isEmpty();
+        assertThat(AgentEvents.read("{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"ad3e3291-7762-40a8-85d6-93bba0421692 x\"}").session()).isEmpty();
+        assertThat(AgentEvents.read("{\"type\":\"system\",\"subtype\":\"init\"}").session()).isEmpty();
+    }
+
+    @Test
+    void onlyWhatTheAgentSaysOrDoesCountsAsWork() {
+        assertThat(AgentEvents.read("{\"type\":\"assistant\",\"message\":{\"content\":[]}}").worked()).isTrue();
+        assertThat(AgentEvents.read("{\"type\":\"system\",\"subtype\":\"init\"}").worked()).isFalse();
+        assertThat(AgentEvents.read("{\"type\":\"result\",\"is_error\":true}").worked()).isFalse();
+        assertThat(AgentEvents.read("No conversation found with session ID: x").worked()).isFalse();
+    }
 }

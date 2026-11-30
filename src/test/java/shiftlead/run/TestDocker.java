@@ -33,10 +33,10 @@ public final class TestDocker {
                         printf '%%s' "$CLAUDE_CODE_OAUTH_TOKEN" > "$D/token-seen"
                         while [ $# -gt 0 ]; do
                           if [ "$1" = --volume ]; then case "$2" in /*) ;; *) echo "docker: Error response from daemon: \"${2%%%%:*}\" includes invalid characters for a local volume name. If you intended to pass a host directory, use absolute path"; exit 125 ;; esac; fi
-                          case "$2" in *:/repo) REPO="${2%%:/repo}" ;; *:/shiftlead:ro) INPUT="${2%%:/shiftlead:ro}" ;; *:/home/agent/.claude/skills:ro) SKILLS="${2%%:/home/agent/.claude/skills:ro}" ;; *:/shiftlead-issues) ISSUES="${2%%:/shiftlead-issues}" ;; esac
+                          case "$2" in *:/repo) REPO="${2%%:/repo}" ;; *:/shiftlead:ro) INPUT="${2%%:/shiftlead:ro}" ;; *:/home/agent/.claude/skills:ro) SKILLS="${2%%:/home/agent/.claude/skills:ro}" ;; *:/shiftlead-issues) ISSUES="${2%%:/shiftlead-issues}" ;; *:/home/agent/.claude/projects) SESSIONS="${2%%:/home/agent/.claude/projects}" ;; SHIFTLEAD_RESUME=*) SHIFTLEAD_RESUME="${2#SHIFTLEAD_RESUME=}" ;; esac
                           shift
                         done
-                        export D REPO INPUT SKILLS ISSUES
+                        export D REPO INPUT SKILLS ISSUES SESSIONS SHIFTLEAD_RESUME
                         [ -f "$D/agent.sh" ] && { bash "$D/agent.sh" || exit $?; }
                         [ -f "$D/stream.jsonl" ] && cat "$D/stream.jsonl"
                         exit 0 ;;
@@ -67,7 +67,7 @@ public final class TestDocker {
         return write("stream.jsonl", String.join("\n", AgentEventsTest.lines(fixture)) + "\n");
     }
 
-    /** Shell the "agent" runs in the container before the stream. It sees $REPO, $INPUT, $SKILLS, $ISSUES and $D. */
+    /** Shell the "agent" runs in the container before the stream. It sees $REPO, $INPUT, $SKILLS, $ISSUES, $SESSIONS, $SHIFTLEAD_RESUME and $D. */
     public TestDocker agent(String shell) {
         return write("agent.sh", shell + "\n");
     }
@@ -82,6 +82,11 @@ public final class TestDocker {
 
     public String tokenSeenByContainer() {
         return String.join("\n", lines("token-seen"));
+    }
+
+    /** What a file the "agent" left in the docker home holds; empty when it is not there. */
+    public String file(String name) {
+        return String.join("\n", lines(name));
     }
 
     public boolean exists(String name) {

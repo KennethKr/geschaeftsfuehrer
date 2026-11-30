@@ -6,11 +6,12 @@ package shiftlead;
  * {@code boardColumn}. The fields of the other kind are null.
  *
  * @param eager     on a column: starts on the look that sees something happen, without waiting for quiet
+ * @param remembers on a column: each run on an issue continues the conversation of the last
  * @param lastDueAt the latest scheduled moment already dealt with, as an ISO instant
  */
 record Agent(long id, long projectId, String name, long skillId, String skillName, String instructions, String model,
         String kind, Long repoId, String repo, String branch, String cron, String boardColumn, boolean enabled,
-        int failures, String disabledReason, String lastDueAt, boolean eager) {
+        int failures, String disabledReason, String lastDueAt, boolean eager, boolean remembers) {
 
     static final String SCHEDULE = "schedule";
     static final String STATE = "state";
@@ -21,7 +22,7 @@ record Agent(long id, long projectId, String name, long skillId, String skillNam
 
     AgentForm form() {
         return new AgentForm(name, skillId, instructions, model == null ? "" : model, kind, repoId,
-                branch == null ? "" : branch, cron == null ? "" : cron, boardColumn == null ? "" : boardColumn, eager,
+                branch == null ? "" : branch, cron == null ? "" : cron, boardColumn == null ? "" : boardColumn, eager, remembers,
                 java.util.List.of());
     }
 }

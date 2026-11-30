@@ -56,7 +56,8 @@ public class DockerSandbox {
      * Headless runs end the moment the agent stops talking, so anything that waits for a later
      * resume (scheduling tools, background shells) would lose its work.
      */
-    private static final String AGENT = "exec claude -p --output-format stream-json --verbose"
+    private static final String AGENT = "exec claude -p ${SHIFTLEAD_RESUME:+--resume \"$SHIFTLEAD_RESUME\"}"
+            + " --output-format stream-json --verbose"
             + " --dangerously-skip-permissions"
             + " --disallowed-tools ScheduleWakeup CronCreate CronDelete CronList"
             + " < /shiftlead/prompt.md";
@@ -66,7 +67,14 @@ public class DockerSandbox {
      * issue drafts, the model to run on (null leaves that to the CLI), and whose name its commits carry.
      */
     public record Job(long runId, String image, Path repo, Path input, Path skills, Path issues, String model,
-            String authorName, String authorEmail) {}
+            String authorName, String authorEmail, Conversation conversation) {}
+
+    /**
+     * A conversation the agent's session is kept in, so a later run can continue it.
+     *
+     * @param resume the session to continue, or null to start one
+     */
+    public record Conversation(Path directory, String resume) {}
 
     public record Limits(Duration total, Duration silence) {}
 
@@ -222,6 +230,13 @@ public class DockerSandbox {
         if (job.model() != null) {
             // As a variable, not a flag in the shell line below, so its value can never become a command.
             command.addAll(List.of("--env", "ANTHROPIC_MODEL=" + job.model()));
+        }
+        if (job.conversation() != null) {
+            command.addAll(List.of("--volume", job.conversation().directory() + ":/home/agent/.claude/projects"));
+            if (job.conversation().resume() != null) {
+                // As a variable for the same reason as the model.
+                command.addAll(List.of("--env", "SHIFTLEAD_RESUME=" + job.conversation().resume()));
+            }
         }
         command.addAll(List.of(job.image(), "sh", "-c", AGENT));
         return command;

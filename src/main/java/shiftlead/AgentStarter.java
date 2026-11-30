@@ -52,7 +52,7 @@ class AgentStarter {
         return runs.start(new RunRequest(agent.projectId(), where.repo().id(), where.repo().ref(),
                 where.repo().imageOrDefault(), agent.model() == null ? skill.model() : agent.model(), target,
                 skill.name(), skill.description(), skill.instructions(), trigger,
-                new Starter(agent.id(), agent.name(), agent.instructions()),
+                new Starter(agent.id(), agent.name(), agent.instructions(), agent.remembers()),
                 identity.accessFor(project, where.repo().owner())));
     }
 }

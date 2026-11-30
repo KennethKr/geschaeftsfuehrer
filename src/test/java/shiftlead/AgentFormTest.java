@@ -76,7 +76,7 @@ class AgentFormTest {
     }
 
     static AgentForm withRule(String status, String column) {
-        return new AgentForm("Developer", 1L, "", "", "state", null, "", "", "Todo", false,
+        return new AgentForm("Developer", 1L, "", "", "state", null, "", "", "Todo", false, false,
                 List.of(new AgentForm.Rule(status, column)));
     }
 
@@ -88,7 +88,7 @@ class AgentFormTest {
 
     @Test
     void aRuleIsStoredByItsStatusInLowerCaseAndEmptyRowsAreDropped() {
-        AgentForm form = new AgentForm("Developer", 1L, "", "", "state", null, "", "", "Todo", false, List.of(
+        AgentForm form = new AgentForm("Developer", 1L, "", "", "state", null, "", "", "Todo", false, false, List.of(
                 new AgentForm.Rule(" Done ", " In progress "), new AgentForm.Rule("", " "), new AgentForm.Rule("Needs Answers", "Todo")));
 
         assertThat(form.rulesByStatus()).containsExactly(Map.entry("done", "In progress"), Map.entry("needs answers", "Todo"));

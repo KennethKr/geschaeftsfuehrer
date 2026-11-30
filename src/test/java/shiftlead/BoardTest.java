@@ -165,6 +165,258 @@ class BoardTest extends AppTestBase {
         assertThat(jdbc.sql("select eager from agent where name = 'Sweep'").query(Integer.class).single()).isZero();
     }
 
+    // --- Agents that remember ---
+
+    @Test
+    void aRememberingAgentContinuesItsConversationAndIsToldOnlyWhatIsNew() throws Exception {
+        long first = firstTurnOfAConversation();
+
+        assertThat(DOCKER.file("prompt-1.md")).contains("BEGIN ISSUE").contains("Make it blue.").startsWith("/triage");
+        assertThat(DOCKER.file("turn-log")).isEqualTo("resume= sessions=" + sessionDirectory());
+        assertThat(get("/runs/" + first).body()).contains("Started a new conversation");
+
+        comment(9002, 42, "octocat", "OWNER", "Question 1 <!-- shiftlead:run:" + first + " -->", t0.plusSeconds(70));
+        comment(9003, 42, "octocat", "OWNER", "Rounded corners too.", t0.plusSeconds(90));
+        clock.tick(t0.plusMinutes(2));
+        awaitRuns();
+
+        assertThat(count("run")).isEqualTo(2);
+        assertThat(DOCKER.file("prompt-2.md")).contains("Rounded corners too.").contains("octocat (trusted)")
+                .doesNotContain("Make it blue.").doesNotContain("BEGIN ISSUE").doesNotContain("Question 1")
+                .doesNotContain("/triage");
+        assertThat(DOCKER.file("turn-log").lines().toList().get(1))
+                .isEqualTo("resume=00000000-0000-4000-8000-000000000001 sessions=" + sessionDirectory());
+        long second = jdbc.sql("select max(id) from run").query(Long.class).single();
+        assertThat(get("/runs/" + second).body()).contains("Continued the conversation from run " + first);
+        assertThat(count("session")).isEqualTo(1);
+    }
+
+    @Test
+    void aRememberingAgentIsToldWhenTheIssueItselfWasRewritten() throws Exception {
+        firstTurnOfAConversation();
+
+        GITHUB.respond(REPO + "/issues/42", 200, Map.of(), GitHubStub.fixture("issue-found.json")
+                .replace("\"title\": \"", "\"title\": \"Rewritten: "));
+        comment(9003, 42, "octocat", "OWNER", "See the new text.", t0.plusSeconds(90));
+        clock.tick(t0.plusMinutes(2));
+        awaitRuns();
+
+        assertThat(DOCKER.file("prompt-2.md")).contains("The issue's text has changed").contains("BEGIN ISSUE")
+                .contains("Rewritten: ").contains("See the new text.");
+    }
+
+    @Test
+    void anAgentThatDoesNotRememberStartsFreshEveryTimeAndKeepsNothing() throws Exception {
+        place(42, "Ready", t0.minusHours(1));
+        eagerAgentOn("Grill", "Ready");
+        talkingAgent("");
+        clock.tick(t0);
+        comment(9001, 42, "octocat", "OWNER", "Make it blue.", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        awaitRuns();
+        comment(9003, 42, "octocat", "OWNER", "Rounded corners too.", t0.plusSeconds(90));
+        clock.tick(t0.plusMinutes(2));
+        awaitRuns();
+
+        assertThat(DOCKER.file("turn-log")).isEqualTo("resume= sessions=\nresume= sessions=");
+        assertThat(DOCKER.file("prompt-2.md")).contains("BEGIN ISSUE").contains("Make it blue.");
+        assertThat(count("session")).isZero();
+        assertThat(get("/runs/" + jdbc.sql("select max(id) from run").query(Long.class).single()).body())
+                .doesNotContain("conversation");
+    }
+
+    @Test
+    void aConversationThatCannotBeContinuedStartsAfreshInTheSameRun() throws Exception {
+        talkingAgent("if [ -n \"$SHIFTLEAD_RESUME\" ]; then echo \"No conversation found with session ID: $SHIFTLEAD_RESUME\";"
+                + " echo '{\"type\":\"result\",\"is_error\":true,\"subtype\":\"error_during_execution\"}'; exit 1; fi");
+        firstTurnOfAConversation();
+
+        comment(9003, 42, "octocat", "OWNER", "Rounded corners too.", t0.plusSeconds(90));
+        clock.tick(t0.plusMinutes(2));
+        awaitRuns();
+
+        assertThat(jdbc.sql("select status from run order by id").query(String.class).list())
+                .containsExactly("succeeded", "succeeded");
+        assertThat(DOCKER.file("turns")).isEqualTo("3");
+        assertThat(DOCKER.file("prompt-3.md")).contains("BEGIN ISSUE").contains("Make it blue.").contains("Rounded corners too.");
+        assertThat(DOCKER.file("turn-log").lines().toList().get(2)).startsWith("resume= sessions=" + DATA_DIR.resolve("sessions"));
+        long second = jdbc.sql("select max(id) from run").query(Long.class).single();
+        assertThat(get("/runs/" + second).body())
+                .contains("Started a new conversation: the earlier one could not be continued.");
+        assertThat(jdbc.sql("select session_id from session").query(String.class).single())
+                .isEqualTo("00000000-0000-4000-8000-000000000003");
+    }
+
+    @Test
+    void aContinuedRunThatFailsAfterDoingWorkIsAnOrdinaryFailure() throws Exception {
+        talkingAgent("if [ -n \"$SHIFTLEAD_RESUME\" ]; then"
+                + " echo '{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Working.\"}]}}';"
+                + " echo '{\"type\":\"result\",\"is_error\":true,\"result\":\"boom\"}'; exit 1; fi");
+        firstTurnOfAConversation();
+
+        comment(9003, 42, "octocat", "OWNER", "Rounded corners too.", t0.plusSeconds(90));
+        clock.tick(t0.plusMinutes(2));
+        awaitRuns();
+
+        assertThat(jdbc.sql("select status from run order by id").query(String.class).list())
+                .containsExactly("succeeded", "failed");
+        assertThat(DOCKER.file("turns")).isEqualTo("2");
+        assertThat(count("session")).isEqualTo(1);
+    }
+
+    @Test
+    void aContinuedRunThatIsStoppedIsNotStartedAfresh() throws Exception {
+        talkingAgent("if [ -n \"$SHIFTLEAD_RESUME\" ]; then " + UNTIL_RELEASED + "; fi");
+        firstTurnOfAConversation();
+
+        comment(9003, 42, "octocat", "OWNER", "Rounded corners too.", t0.plusSeconds(90));
+        clock.tick(t0.plusMinutes(2));
+        long second = jdbc.sql("select max(id) from run").query(Long.class).single();
+        post("/runs/" + second + "/stop");
+        awaitRuns();
+
+        assertThat(DOCKER.file("turns")).isEqualTo("2");
+        assertThat(jdbc.sql("select status from run where id = ?").param(second).query(String.class).single())
+                .isEqualTo("stopped");
+    }
+
+    @Test
+    void aSessionNameThatIsNotOneIsNeverKept() throws Exception {
+        place(42, "Ready", t0.minusHours(1));
+        rememberingAgentOn("Grill", "Ready");
+        DOCKER.reset();
+        DOCKER.agent("echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"x; touch /tmp/owned\"}';"
+                + " echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"Status: needs answer\"}'");
+        clock.tick(t0);
+        comment(9001, 42, "octocat", "OWNER", "Make it blue.", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        awaitRuns();
+
+        assertThat(count("session")).isZero();
+    }
+
+    @Test
+    void runningARememberingAgentByHandContinuesTheSameConversation() throws Exception {
+        firstTurnOfAConversation();
+
+        post("/agents/" + agentId("Grill") + "/run", "issue", "octocat/Hello-World#42");
+        awaitRuns();
+
+        assertThat(DOCKER.file("turn-log").lines().toList().get(1)).startsWith("resume=00000000-0000-4000-8000-000000000001 ");
+        assertThat(DOCKER.file("prompt-2.md")).contains("Nothing new has been written on the issue");
+    }
+
+    @Test
+    void theConversationIsForgottenWhenTheIssueLeavesTheColumn() throws Exception {
+        firstTurnOfAConversation();
+        java.nio.file.Path directory = java.nio.file.Path.of(sessionDirectory());
+        assertThat(directory).isDirectory();
+
+        clock.tick(t0.plusMinutes(2));
+        assertThat(count("session")).isEqualTo(1);
+
+        place(42, "Done", t0.plusMinutes(2));
+        clock.tick(t0.plusMinutes(3));
+
+        assertThat(count("session")).isZero();
+        assertThat(directory).doesNotExist();
+    }
+
+    @Test
+    void theConversationIsForgottenWhenTheIssueIsTakenOffTheBoard() throws Exception {
+        firstTurnOfAConversation();
+
+        onBoard.remove(42);
+        showBoard();
+        clock.tick(t0.plusMinutes(3));
+
+        assertThat(count("session")).isZero();
+    }
+
+    @Test
+    void aConversationUnusedForTwoWeeksIsForgottenAndOneUsedSinceIsKept() throws Exception {
+        firstTurnOfAConversation();
+
+        clock.tick(ZonedDateTime.now().plusDays(13));
+        assertThat(count("session")).isEqualTo(1);
+
+        clock.tick(ZonedDateTime.now().plusDays(14).plusMinutes(10));
+        assertThat(count("session")).isZero();
+    }
+
+    @Test
+    void changingWhatTheAgentIsToldForgetsItsConversationsButChangingItsModelDoesNot() throws Exception {
+        firstTurnOfAConversation();
+        long id = agentId("Grill");
+
+        post("/agents/" + id, "name", "Grill", "skill", "" + skill, "kind", "state", "boardColumn", "Ready",
+                "eager", "true", "remembers", "true", "model", "opus");
+        assertThat(count("session")).isEqualTo(1);
+
+        post("/agents/" + id, "name", "Grill", "skill", "" + skill, "kind", "state", "boardColumn", "Ready",
+                "eager", "true", "remembers", "true", "model", "opus", "instructions", "Be brief.");
+        assertThat(count("session")).isZero();
+    }
+
+    @Test
+    void anAgentToldToStopRememberingForgetsItsConversations() throws Exception {
+        firstTurnOfAConversation();
+
+        post("/agents/" + agentId("Grill"), "name", "Grill", "skill", "" + skill, "kind", "state",
+                "boardColumn", "Ready", "eager", "true");
+
+        assertThat(count("session")).isZero();
+    }
+
+    @Test
+    void anEditThatIsRejectedForgetsNothing() throws Exception {
+        firstTurnOfAConversation();
+
+        post("/agents/" + agentId("Grill"), "name", "", "skill", "" + skill, "kind", "state",
+                "boardColumn", "Ready", "instructions", "Be brief.");
+
+        assertThat(count("session")).isEqualTo(1);
+    }
+
+    @Test
+    void changingASkillForgetsTheConversationsOfTheAgentsThatUseIt() throws Exception {
+        firstTurnOfAConversation();
+
+        post("/skills/" + skill, "name", "triage", "description", "Sorts.", "instructions", "Sort it.");
+        assertThat(count("session")).isEqualTo(1);
+
+        post("/skills/" + skill, "name", "triage", "description", "Sorts.", "instructions", "Sort it better.");
+        assertThat(count("session")).isZero();
+    }
+
+    @Test
+    void conversationsCanBeForgottenByHandAndGoWithADeletedAgent() throws Exception {
+        firstTurnOfAConversation();
+        long id = agentId("Grill");
+        assertThat(get(agents).body()).contains("remembering").contains("Forget 1 conversation");
+
+        post("/agents/" + id + "/forget");
+
+        assertThat(count("session")).isZero();
+        assertThat(get(agents).body()).doesNotContain("Forget 1 conversation");
+
+        jdbc.sql("insert into session (repo_id, issue_number, agent_id, session_id, used_at)"
+                + " select id, 42, ?, 'x', '2026-01-01T00:00:00Z' from repo").param(id).update();
+        post("/agents/" + id + "/delete");
+        assertThat(count("session")).isZero();
+    }
+
+    @Test
+    void whetherAnAgentRemembersIsKeptAndShownAndOnlyColumnAgentsCan() {
+        rememberingAgentOn("Grill", "Ready");
+        assertThat(get("/agents/" + agentId("Grill")).body())
+                .contains("<option value=\"true\" selected=\"selected\">Remember the conversation");
+
+        post(agents, "name", "Sweep", "skill", "" + skill, "kind", "schedule", "cron", "@daily", "remembers", "true",
+                "repo", "" + jdbc.sql("select id from repo").query(Long.class).single());
+        assertThat(jdbc.sql("select remembers from agent where name = 'Sweep'").query(Integer.class).single()).isZero();
+    }
+
     // --- Noticing ---
 
     @Test
@@ -901,6 +1153,50 @@ class BoardTest extends AppTestBase {
         assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
     }
 
+    private void rememberingAgentOn(String name, String column) {
+        HttpResponse<String> created = post(agents, "name", name, "skill", "" + skill, "kind", "state",
+                "boardColumn", column, "eager", "true", "remembers", "true");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
+    }
+
+    /**
+     * An agent that counts its turns, keeps each prompt, says how it was started, and asks a question.
+     * Like the real CLI, a continued conversation keeps its name.
+     *
+     * @param first shell to run before anything else in each turn
+     */
+    private void talkingAgent(String first) {
+        DOCKER.reset();
+        DOCKER.agent("n=$(($(cat \"$D/turns\" 2>/dev/null || echo 0) + 1)); echo $n > \"$D/turns\"\n"
+                + "cp \"$INPUT/prompt.md\" \"$D/prompt-$n.md\"\n"
+                + "echo \"resume=$SHIFTLEAD_RESUME sessions=$SESSIONS\" >> \"$D/turn-log\"\n"
+                + first + "\n"
+                + "echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"'${SHIFTLEAD_RESUME:-00000000-0000-4000-8000-00000000000$n}'\"}'\n"
+                + "echo '{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Thinking.\"}]}}'\n"
+                + "echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"Status: needs answer\\\\nQuestion '$n'\"}'");
+    }
+
+    /** A remembering agent on Ready answers a first comment on issue 42. Answers that run. */
+    private long firstTurnOfAConversation() throws InterruptedException {
+        place(42, "Ready", t0.minusHours(1));
+        rememberingAgentOn("Grill", "Ready");
+        if (!DOCKER.exists("agent.sh")) {
+            talkingAgent("");
+        }
+        clock.tick(t0);
+        comment(9001, 42, "octocat", "OWNER", "Make it blue.", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        awaitRuns();
+        assertThat(count("session")).isEqualTo(1);
+        return jdbc.sql("select max(id) from run").query(Long.class).single();
+    }
+
+    /** Where the one conversation there is keeps its files. */
+    private String sessionDirectory() {
+        return DATA_DIR.resolve("sessions").resolve(jdbc.sql("select id from session").query(Long.class).single().toString())
+                .toAbsolutePath().toString();
+    }
+
     private long agentId(String name) {
         return jdbc.sql("select id from agent where name = ?").param(name).query(Long.class).single();
     }
@@ -933,5 +1229,8 @@ class BoardTest extends AppTestBase {
                 + "\", \"author_association\": \"" + association + "\", \"created_at\": \"" + when.toInstant()
                 + "\", \"body\": \"" + body + "\", \"user\": {\"login\": \"" + author + "\"}}");
         GITHUB.respond(REPO + "/issues/comments", 200, Map.of(), "[" + String.join(",", comments) + "]");
+        // A run reads the same comments on the issue itself.
+        GITHUB.respond(REPO + "/issues/" + issue + "/comments", 200, Map.of(), "["
+                + String.join(",", comments.stream().filter(one -> one.contains("/issues/" + issue + "\"")).toList()) + "]");
     }
 }

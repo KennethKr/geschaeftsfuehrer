@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.time.Instant;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -66,7 +67,28 @@ public class RunService {
         }
     }
 
+    /**
+     * What a run on an issue starts from.
+     *
+     * @param fresh        the prompt for an agent that knows nothing yet
+     * @param conversation the conversation this run takes part in, or null for an agent that does not remember
+     */
+    private record Prepared(Checkout checkout, String fresh, Talk conversation) {}
+
+    /**
+     * A remembering agent's conversation on the issue, as this run found it.
+     *
+     * @param resume    the session to continue, or null when this run starts it
+     * @param readTo    when the newest comment the agent will have been shown was written
+     * @param issueText a fingerprint of the issue as this run shows it
+     */
+    private record Talk(SessionStore.Session session, Path directory, String resume, String readTo, String issueText) {}
+
+    /** How the agent's part of a run went. */
+    private record Attempt(Verdict verdict, AgentEvent.Outcome outcome, String session, boolean worked) {}
+
     private final RunStore store;
+    private final SessionStore sessions;
     private final RunLog log;
     private final GitWorkspace git;
     private final DockerSandbox sandbox;
@@ -76,9 +98,10 @@ public class RunService {
     private final ExecutorService runs = Executors.newVirtualThreadPerTaskExecutor();
     private final Map<Long, AtomicBoolean> stopRequests = new ConcurrentHashMap<>();
 
-    RunService(RunStore store, RunLog log, GitWorkspace git, DockerSandbox sandbox,
+    RunService(RunStore store, SessionStore sessions, RunLog log, GitWorkspace git, DockerSandbox sandbox,
             Limits limits, @Value("${shiftlead.runs.max-issues}") int maxIssues, List<RunListener> listeners) {
         this.store = store;
+        this.sessions = sessions;
         this.log = log;
         this.git = git;
         this.sandbox = sandbox;
@@ -124,22 +147,15 @@ public class RunService {
         try {
             log.append(runId, "Run " + runId + ": " + request.skillName() + " on " + describe(request)
                     + ", as " + request.access().actingAs());
-            Checkout checkout = prepare(runId, request);
-            AtomicReference<AgentEvent.Outcome> outcome = new AtomicReference<>();
-            Exit exit = sandbox.run(job(runId, request, checkout), line -> {
-                log.raw(runId, line);
-                AgentEvent event = AgentEvents.read(line);
-                event.lines().forEach(entry -> log.append(runId, entry));
-                event.outcome().ifPresent(outcome::set);
-            }, stopRequests.get(runId)::get);
-            Verdict verdict = Verdict.of(exit, Optional.ofNullable(outcome.get()), limits);
-            status = verdict.status();
-            detail = verdict.detail();
+            Prepared prepared = prepare(runId, request);
+            Attempt attempt = converse(runId, request, prepared);
+            status = attempt.verdict().status();
+            detail = attempt.verdict().detail();
             if (status == RunStatus.SUCCEEDED) {
-                result = outcome.get().text().isBlank()
+                result = attempt.outcome().text().isBlank()
                         ? "The agent finished without a closing message."
-                        : outcome.get().text().strip();
-                deliver(runId, request, checkout, result);
+                        : attempt.outcome().text().strip();
+                deliver(runId, request, prepared.checkout(), result);
             }
         } catch (RunFailed | GitFailed | SandboxFailed e) {
             status = RunStatus.FAILED;
@@ -158,6 +174,86 @@ public class RunService {
             stopRequests.remove(runId);
             log.close(runId);
             store.run(runId).ifPresent(this::tellListeners);
+        }
+    }
+
+    /**
+     * Runs the agent, in its conversation if it has one. A conversation that cannot be continued,
+     * because its session is gone or the agent failed before doing anything, is started afresh
+     * at once: the issue's thread holds what was decided.
+     */
+    private Attempt converse(long runId, RunRequest request, Prepared prepared)
+            throws RunFailed, SandboxFailed, InterruptedException {
+        Talk talk = prepared.conversation();
+        if (talk == null) {
+            return attempt(runId, request, prepared.checkout(), null);
+        }
+        store.memory(runId, talk.resume() == null
+                ? "Started a new conversation."
+                : "Continued the conversation from run " + talk.session().lastRunId() + ".");
+        Attempt attempt = attempt(runId, request, prepared.checkout(), talk);
+        if (talk.resume() != null && attempt.verdict().status() == RunStatus.FAILED && !attempt.worked()) {
+            log.append(runId, "The earlier conversation could not be continued. Starting a new one.");
+            sessions.forget(talk.session().id());
+            talk = open(request, talk.readTo(), talk.issueText());
+            write(runId, prepared.fresh());
+            store.memory(runId, "Started a new conversation: the earlier one could not be continued.");
+            attempt = attempt(runId, request, prepared.checkout(), talk);
+        }
+        if (attempt.session() != null) {
+            sessions.keep(talk.session().id(), attempt.session(), talk.readTo(), talk.issueText(), runId);
+        } else if (talk.resume() == null) {
+            sessions.forget(talk.session().id()); // nothing was started that could be continued
+        }
+        return attempt;
+    }
+
+    /** One go of the agent in its sandbox. */
+    private Attempt attempt(long runId, RunRequest request, Checkout checkout, Talk talk)
+            throws SandboxFailed, InterruptedException {
+        AtomicReference<AgentEvent.Outcome> outcome = new AtomicReference<>();
+        AtomicReference<String> session = new AtomicReference<>();
+        AtomicBoolean worked = new AtomicBoolean();
+        Exit exit = sandbox.run(job(runId, request, checkout, talk), line -> {
+            log.raw(runId, line);
+            AgentEvent event = AgentEvents.read(line);
+            event.lines().forEach(entry -> log.append(runId, entry));
+            event.outcome().ifPresent(outcome::set);
+            event.session().ifPresent(session::set);
+            if (event.worked()) {
+                worked.set(true);
+            }
+        }, stopRequests.get(runId)::get);
+        return new Attempt(Verdict.of(exit, Optional.ofNullable(outcome.get()), limits), outcome.get(), session.get(),
+                worked.get());
+    }
+
+    /** The agent's conversation on the request's issue, started if there is none. */
+    private Talk open(RunRequest request, String readTo, String issueText) throws RunFailed {
+        SessionStore.Session session = sessions.open(request.repoId(),
+                ((Target.OnIssue) request.target()).issue().number(), request.starter().agentId());
+        try {
+            return new Talk(session, sessions.directory(session.id()), session.sessionId(), readTo, issueText);
+        } catch (IOException e) {
+            throw new RunFailed("Could not keep the agent's conversation: " + e.getMessage());
+        }
+    }
+
+    /** What has been written since the agent last read the thread, leaving out what its own last run said. */
+    private static List<IssueComment> news(List<IssueComment> comments, SessionStore.Session session) {
+        String own = COMMENT_MARKER.formatted(session.lastRunId());
+        return comments.stream()
+                .filter(comment -> session.readTo() == null
+                        || Instant.parse(comment.createdAt()).isAfter(Instant.parse(session.readTo())))
+                .filter(comment -> !comment.body().contains(own))
+                .toList();
+    }
+
+    private void write(long runId, String prompt) throws RunFailed {
+        try {
+            Files.writeString(Files.createDirectories(log.directory(runId).resolve("input")).resolve("prompt.md"), prompt);
+        } catch (IOException e) {
+            throw new RunFailed("Could not write the run's input: " + e.getMessage());
         }
     }
 
@@ -187,12 +283,14 @@ public class RunService {
     }
 
     /** Everything up to the moment the container can start. */
-    private Checkout prepare(long runId, RunRequest request)
+    private Prepared prepare(long runId, RunRequest request)
             throws RunFailed, GitFailed, SandboxFailed, InterruptedException {
         Path directory = log.directory(runId);
         String boundary = RunPrompt.boundary();
         Checkout checkout;
         String prompt;
+        String fresh;
+        Talk talk = null;
         switch (request.target()) {
             case Target.OnIssue onIssue -> {
                 Issue issue = onIssue.issue();
@@ -202,20 +300,33 @@ public class RunService {
                 GitHubRepo repo = answer(request.access().github().getRepo(request.repo()), "Could not read the repo");
                 // One branch per issue, so each run builds on the last and the pull request follows along.
                 checkout = checkOut(runId, request, repo.defaultBranch(), "shiftlead/issue-" + issue.number());
-                prompt = RunPrompt.forIssue(request.skillName(), request.repo(), workspace(checkout),
+                fresh = RunPrompt.forIssue(request.skillName(), request.repo(), workspace(checkout),
                         request.starter().extraInstructions(), issue, comments, boundary);
+                prompt = fresh;
+                if (request.starter().remembers()) {
+                    String issueText = Integer.toHexString((issue.title() + "\n" + issue.body()).hashCode());
+                    talk = open(request, comments.stream().map(IssueComment::createdAt).max(String::compareTo).orElse(null),
+                            issueText);
+                    if (talk.resume() != null) {
+                        log.append(runId, "Continuing the conversation from run " + talk.session().lastRunId() + ".");
+                        prompt = RunPrompt.continued(request.repo(), workspace(checkout),
+                                issueText.equals(talk.session().issueText()) ? null : issue,
+                                news(comments, talk.session()), boundary);
+                    }
+                }
             }
             case Target.OnBranch onBranch -> {
                 List<FiledIssue> filed = answer(request.access().github().listFiled(request.repo(), skillLabel(request.skillName())),
                         "Could not read what this skill has raised before");
                 checkout = checkOut(runId, request, onBranch.branch(),
                         "shiftlead/job-" + request.skillName() + "-run-" + runId);
-                prompt = RunPrompt.forJob(request.skillName(), request.repo(), workspace(checkout),
+                fresh = RunPrompt.forJob(request.skillName(), request.repo(), workspace(checkout),
                         request.starter().extraInstructions(), filed, boundary);
+                prompt = fresh;
             }
         }
+        write(runId, prompt);
         try {
-            Files.writeString(Files.createDirectories(directory.resolve("input")).resolve("prompt.md"), prompt);
             SkillFile.write(directory.resolve("skills"), request.skillName(), request.skillDescription(),
                     request.skillInstructions());
             // The agent writes its issue drafts here as another user, so anyone may write.
@@ -227,7 +338,7 @@ public class RunService {
         sandbox.ensureImage(request.image(), entry -> log.append(runId, entry));
         sandbox.ensureNetwork(entry -> log.append(runId, entry));
         log.append(runId, "Starting the agent in " + request.image() + "…");
-        return checkout;
+        return new Prepared(checkout, fresh, talk);
     }
 
     private Checkout checkOut(long runId, RunRequest request, String baseBranch, String branch) throws GitFailed {
@@ -244,11 +355,12 @@ public class RunService {
         return new Workspace(checkout.branch(), checkout.baseBranch(), checkout.continued());
     }
 
-    private Job job(long runId, RunRequest request, Checkout checkout) {
+    private Job job(long runId, RunRequest request, Checkout checkout, Talk talk) {
         Path directory = log.directory(runId);
         return new Job(runId, request.image(), checkout.repo(), directory.resolve("input"),
                 directory.resolve("skills"), directory.resolve("issues"), request.model(),
-                request.access().authorName(), request.access().authorEmail());
+                request.access().authorName(), request.access().authorEmail(),
+                talk == null ? null : new DockerSandbox.Conversation(talk.directory(), talk.resume()));
     }
 
     /**

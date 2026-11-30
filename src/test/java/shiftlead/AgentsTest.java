@@ -504,6 +504,8 @@ class AgentsTest extends AppTestBase {
     }
 
     @Autowired
+    shiftlead.run.SessionStore sessionStore;
+    @Autowired
     AgentStore agentStore;
     @Autowired
     shiftlead.run.RunStore runStore;
@@ -514,7 +516,7 @@ class AgentsTest extends AppTestBase {
     void theClockHoldsOffJustAfterStartUpAndThenMakesUpForWhatWasMissed() throws Exception {
         createSweep("Sweep", MONDAYS);
         HandClock time = new HandClock(monday.minusMinutes(1).toInstant());
-        AgentClock justStarted = new AgentClock(agentStore, runStore, agentStarter, watcher, time, 2,
+        AgentClock justStarted = new AgentClock(agentStore, runStore, agentStarter, watcher, sessionStore, time, 2,
                 java.time.Duration.ofHours(24), java.time.Duration.ofMinutes(2), true);
 
         time.now = monday.toInstant();
@@ -532,7 +534,7 @@ class AgentsTest extends AppTestBase {
     void aClockThatIsSwitchedOffNeverStartsAnything() {
         createSweep("Sweep", MONDAYS);
         HandClock time = new HandClock(monday.plusMinutes(5).toInstant());
-        AgentClock off = new AgentClock(agentStore, runStore, agentStarter, watcher, time, 2,
+        AgentClock off = new AgentClock(agentStore, runStore, agentStarter, watcher, sessionStore, time, 2,
                 java.time.Duration.ofHours(24), java.time.Duration.ZERO, false);
 
         off.everyMinute();

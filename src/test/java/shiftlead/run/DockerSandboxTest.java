@@ -39,7 +39,7 @@ class DockerSandboxTest {
                 Files.createDirectories(temp.resolve("run/repo")),
                 Files.createDirectories(temp.resolve("run/input")),
                 Files.createDirectories(temp.resolve("run/skills")),
-                Files.createDirectories(temp.resolve("run/issues")), null, "Shiftlead", "shiftlead@users.noreply.github.com");
+                Files.createDirectories(temp.resolve("run/issues")), null, "Shiftlead", "shiftlead@users.noreply.github.com", null);
     }
 
     DockerSandbox sandbox(Limits limits) {
@@ -94,7 +94,7 @@ class DockerSandboxTest {
 
     @Test
     void aChosenModelReachesTheAgentThroughTheEnvironmentAndNoChoiceLeavesItToTheCli() {
-        Job onHaiku = new Job(7, job.image(), job.repo(), job.input(), job.skills(), job.issues(), "haiku", "Shiftlead", "s@example.com");
+        Job onHaiku = new Job(7, job.image(), job.repo(), job.input(), job.skills(), job.issues(), "haiku", "Shiftlead", "s@example.com", null);
 
         assertThat(DockerSandbox.runCommand("docker", onHaiku)).containsSubsequence("--env", "ANTHROPIC_MODEL=haiku");
         assertThat(DockerSandbox.runCommand("docker", onHaiku).getLast()).doesNotContain("haiku");
@@ -102,9 +102,28 @@ class DockerSandboxTest {
     }
 
     @Test
+    void aConversationIsKeptInItsOwnFolderAndTheSessionToContinueGoesThroughTheEnvironment() {
+        Job starting = new Job(7, job.image(), job.repo(), job.input(), job.skills(), job.issues(), null, "Shiftlead",
+                "s@example.com", new DockerSandbox.Conversation(temp.resolve("sessions/3"), null));
+        Job continuing = new Job(7, job.image(), job.repo(), job.input(), job.skills(), job.issues(), null, "Shiftlead",
+                "s@example.com", new DockerSandbox.Conversation(temp.resolve("sessions/3"), "abc-123"));
+
+        assertThat(DockerSandbox.runCommand("docker", starting))
+                .containsSubsequence("--volume", temp.resolve("sessions/3") + ":/home/agent/.claude/projects")
+                .noneMatch(part -> part.startsWith("SHIFTLEAD_RESUME"));
+        assertThat(DockerSandbox.runCommand("docker", continuing))
+                .containsSubsequence("--volume", temp.resolve("sessions/3") + ":/home/agent/.claude/projects")
+                .containsSubsequence("--env", "SHIFTLEAD_RESUME=abc-123");
+        assertThat(DockerSandbox.runCommand("docker", continuing).getLast())
+                .contains("${SHIFTLEAD_RESUME:+--resume \"$SHIFTLEAD_RESUME\"}").doesNotContain("abc-123");
+        assertThat(DockerSandbox.runCommand("docker", job))
+                .noneMatch(part -> part.contains(".claude/projects") || part.startsWith("SHIFTLEAD_RESUME"));
+    }
+
+    @Test
     void theAgentsCommitsCarryTheNameOfWhoeverTheRunActsAs() {
         Job asBot = new Job(7, job.image(), job.repo(), job.input(), job.skills(), job.issues(), null,
-                "shiftlead-acme[bot]", "55555+shiftlead-acme[bot]@users.noreply.github.com");
+                "shiftlead-acme[bot]", "55555+shiftlead-acme[bot]@users.noreply.github.com", null);
 
         assertThat(DockerSandbox.runCommand("docker", asBot))
                 .containsSubsequence("--env", "GIT_AUTHOR_NAME=shiftlead-acme[bot]")
@@ -128,7 +147,7 @@ class DockerSandboxTest {
 
     @Test
     void theStandInRefusesRelativeFoldersLikeRealDockerDoes() throws Exception {
-        Job relative = new Job(7, DockerSandbox.DEFAULT_IMAGE, Path.of("data/runs/7/repo"), job.input(), job.skills(), job.issues(), null, "Shiftlead", "s@example.com");
+        Job relative = new Job(7, DockerSandbox.DEFAULT_IMAGE, Path.of("data/runs/7/repo"), job.input(), job.skills(), job.issues(), null, "Shiftlead", "s@example.com", null);
 
         Exit exit = sandbox(GENEROUS).run(relative, printed::add, () -> false);
 

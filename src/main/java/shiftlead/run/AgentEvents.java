@@ -19,6 +19,7 @@ public final class AgentEvents {
     private static final List<String> TOOL_DETAILS =
             List.of("command", "file_path", "pattern", "url", "query", "skill", "description", "prompt");
     private static final int MAX_DETAIL = 120;
+    private static final java.util.regex.Pattern SESSION = java.util.regex.Pattern.compile("[0-9a-fA-F-]{36}");
 
     private AgentEvents() {}
 
@@ -45,8 +46,9 @@ public final class AgentEvents {
 
     private static AgentEvent read(JsonNode event) {
         return switch (text(event, "type")) {
-            case "system" -> shown(system(event));
-            case "assistant" -> shown(assistant(event.path("message").path("content")));
+            case "system" -> new AgentEvent(system(event), Optional.empty(), session(event), false);
+            case "assistant" -> new AgentEvent(assistant(event.path("message").path("content")), Optional.empty(),
+                    Optional.empty(), true);
             case "user" -> shown(toolFailures(event.path("message").path("content")));
             case "rate_limit_event" -> shown("rejected".equals(text(event.path("rate_limit_info"), "status"))
                     ? List.of("Claude usage limit reached.")
@@ -54,6 +56,11 @@ public final class AgentEvents {
             case "result" -> result(event);
             default -> AgentEvent.NOTHING;
         };
+    }
+
+    /** The session's name, when the line says one that looks like one. It ends up on a command line. */
+    private static Optional<String> session(JsonNode event) {
+        return Optional.of(text(event, "session_id")).filter(name -> SESSION.matcher(name).matches());
     }
 
     private static List<String> system(JsonNode event) {

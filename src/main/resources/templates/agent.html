@@ -73,9 +73,16 @@
                     <option value="true" th:selected="${form.eager()}">Don't wait</option>
                 </select>
             </label>
+            <label>Between its runs on an issue
+                <select name="remembers">
+                    <option value="false">Start fresh every time, from the issue and its comments</option>
+                    <option value="true" th:selected="${form.remembers()}">Remember the conversation</option>
+                </select>
+            </label>
             <p class="hint">Waiting turns several comments in a row into one run. Not waiting suits a skill that
                 talks with you a question at a time: it answers within about a minute, and a second comment
-                sent straight after the first costs one more run.</p>
+                sent straight after the first costs one more run. Remembering lets it carry on where it stopped
+                and be told only what is new, until the issue leaves the column or the agent or its skill is changed.</p>
 
             <th:block th:if="${columns != null and columns.problem() == null}">
                 <p>When it is done, move the issue:</p>

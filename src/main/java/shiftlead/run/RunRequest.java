@@ -30,11 +30,12 @@ public record RunRequest(long projectId, long repoId, RepoRef repo, String image
      * Who started the run: an agent, with what it adds to its skill, or nobody in particular.
      *
      * @param extraInstructions the agent's own instructions on top of the skill's; empty when none
+     * @param remembers         whether its runs on an issue continue one conversation
      */
-    public record Starter(Long agentId, String agentName, String extraInstructions) {
+    public record Starter(Long agentId, String agentName, String extraInstructions, boolean remembers) {
 
         /** A run started by hand from the project page. */
-        public static final Starter NONE = new Starter(null, null, "");
+        public static final Starter NONE = new Starter(null, null, "", false);
     }
 
     /** What a run works on. */

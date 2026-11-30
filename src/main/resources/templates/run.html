@@ -30,6 +30,8 @@
         <dd th:if="${run.actedAs()}" th:text="${run.actedAs()}">you</dd>
         <dt>Started by</dt>
         <dd th:text="${run.startedBy()}">manual</dd>
+        <dt th:if="${run.memory()}">Memory</dt>
+        <dd th:if="${run.memory()}" th:text="${run.memory()}">Started a new conversation.</dd>
         <dt>Started</dt>
         <dd th:title="${run.startedAt()}" th:text="${@times.ago(run.startedAt())}">time</dd>
         <dt th:if="${run.finishedAt()}">Finished</dt>

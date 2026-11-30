@@ -24,10 +24,12 @@ class SkillController {
 
     private final SkillStore store;
     private final AgentStore agents;
+    private final shiftlead.run.SessionStore sessions;
 
-    SkillController(SkillStore store, AgentStore agents) {
+    SkillController(SkillStore store, AgentStore agents, shiftlead.run.SessionStore sessions) {
         this.store = store;
         this.agents = agents;
+        this.sessions = sessions;
     }
 
     @GetMapping("/skills")
@@ -57,9 +59,16 @@ class SkillController {
     String update(@PathVariable long skillId, @RequestParam String name, @RequestParam String description,
             @RequestParam String instructions, @RequestParam(name = "model", defaultValue = "") String runsOn,
             Model model, HttpServletResponse response) {
-        existing(store.skill(skillId));
-        return save(skillId, new SkillForm(name, description, instructions, runsOn),
-                form -> store.update(skillId, form), model, response);
+        SkillForm before = existing(store.skill(skillId)).form();
+        // A conversation begun under the old text would go on following it, so a changed text ends them.
+        return save(skillId, new SkillForm(name, description, instructions, runsOn), form -> {
+            boolean saved = store.update(skillId, form);
+            if (saved && !(form.name().equals(before.name()) && form.description().equals(before.description())
+                    && form.instructions().equals(before.instructions()))) {
+                sessions.forgetOfSkill(skillId);
+            }
+            return saved;
+        }, model, response);
     }
 
     @PostMapping("/skills/{skillId}/delete")

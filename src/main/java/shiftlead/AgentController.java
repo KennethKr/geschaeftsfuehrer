@@ -25,6 +25,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import shiftlead.github.BoardRef;
 import shiftlead.github.GitHubResult;
 import shiftlead.run.Run;
+import shiftlead.run.SessionStore;
 
 @Controller
 class AgentController {
@@ -40,10 +41,12 @@ class AgentController {
     private final GitHubIdentity identity;
     private final BoardStore board;
     private final BoardWatcher watcher;
+    private final SessionStore sessions;
     private final Clock clock;
 
     AgentController(ProjectStore projects, SkillStore skills, AgentStore agents, AgentStarter starter,
-            AgentRows agentRows, GitHubIdentity identity, BoardStore board, BoardWatcher watcher, Clock clock) {
+            AgentRows agentRows, GitHubIdentity identity, BoardStore board, BoardWatcher watcher,
+            SessionStore sessions, Clock clock) {
         this.projects = projects;
         this.skills = skills;
         this.agents = agents;
@@ -52,6 +55,7 @@ class AgentController {
         this.identity = identity;
         this.board = board;
         this.watcher = watcher;
+        this.sessions = sessions;
         this.clock = clock;
     }
 
@@ -115,6 +119,9 @@ class AgentController {
         Map<String, String> problems = save(existing(projects.project(agent.projectId())), agent, form,
                 saved -> agents.update(agentId, saved, clock.instant()));
         if (problems.isEmpty()) {
+            if (!form.remembers() || toldSomethingElse(agent, form)) {
+                sessions.forgetOf(agentId);
+            }
             return toList(agent.projectId());
         }
         Pages.rejected(response);
@@ -125,6 +132,20 @@ class AgentController {
     String delete(@PathVariable long agentId) {
         Agent agent = existing(agents.agent(agentId));
         agents.delete(agentId);
+        return toList(agent.projectId());
+    }
+
+    /** Whether a conversation begun under the old settings would be following instructions that no longer hold. */
+    private static boolean toldSomethingElse(Agent before, AgentForm now) {
+        return before.skillId() != now.skillId() || !before.instructions().equals(now.instructions())
+                || !now.boardColumn().equals(before.boardColumn());
+    }
+
+    /** Drops what a remembering agent remembers; its next run on each issue reads the thread afresh. */
+    @PostMapping("/agents/{agentId}/forget")
+    String forget(@PathVariable long agentId) {
+        Agent agent = existing(agents.agent(agentId));
+        sessions.forgetOf(agentId);
         return toList(agent.projectId());
     }
 
@@ -161,7 +182,8 @@ class AgentController {
         }
         return new AgentForm(one(typed, "name"), id(typed.getFirst("skill")), one(typed, "instructions"),
                 one(typed, "model"), one(typed, "kind"), id(typed.getFirst("repo")), one(typed, "branch"),
-                one(typed, "cron"), one(typed, "boardColumn"), Boolean.parseBoolean(one(typed, "eager")), rules);
+                one(typed, "cron"), one(typed, "boardColumn"), Boolean.parseBoolean(one(typed, "eager")),
+                Boolean.parseBoolean(one(typed, "remembers")), rules);
     }
 
     private static String one(MultiValueMap<String, String> typed, String field) {

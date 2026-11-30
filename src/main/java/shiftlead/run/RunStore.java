@@ -107,6 +107,11 @@ public class RunStore {
         change("update run set branch = ? where id = ?", branch, id);
     }
 
+    /** Says whether the run started a conversation or continued one. */
+    void memory(long id, String inWords) {
+        change("update run set memory = ? where id = ?", inWords, id);
+    }
+
     void delivered(long id, String commentUrl, String pullRequestUrl) {
         change("update run set comment_url = ?, pull_request_url = ? where id = ?", commentUrl, pullRequestUrl, id);
     }
@@ -130,7 +135,7 @@ public class RunStore {
                 RunStatus.ofStored(row.getString("status")), row.getString("detail"), row.getString("result"),
                 row.getString("comment_url"), row.getString("pull_request_url"), row.getString("branch"),
                 row.getString("started_at"), row.getString("finished_at"), (Long) longOrNull(row, "agent_id"),
-                row.getString("agent_name"), row.getString("acted_as"));
+                row.getString("agent_name"), row.getString("acted_as"), row.getString("memory"));
     }
 
     private static Long longOrNull(ResultSet row, String column) throws SQLException {

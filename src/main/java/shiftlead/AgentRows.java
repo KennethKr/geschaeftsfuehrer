@@ -19,21 +19,25 @@ class AgentRows {
      * @param state    one word for a badge: running, waiting, watching, scheduled, or off
      * @param rules    for a column agent, where it moves an issue on, as a sentence; empty when it has no rules
      * @param inColumn how many issues sit in the agent's column; 0 for a scheduled agent
+     * @param conversations how many issues it remembers a conversation on
      */
-    record Row(Agent agent, String when, String rules, String state, String doing, Run last, int inColumn) {}
+    record Row(Agent agent, String when, String rules, String state, String doing, Run last, int inColumn,
+            int conversations) {}
 
     private final AgentStore agents;
     private final RunStore runs;
     private final BoardStore board;
+    private final shiftlead.run.SessionStore sessions;
     private final BoardWatcher watcher;
     private final AgentClock agentClock;
     private final Clock clock;
 
-    AgentRows(AgentStore agents, RunStore runs, BoardStore board, BoardWatcher watcher, AgentClock agentClock,
-            Clock clock) {
+    AgentRows(AgentStore agents, RunStore runs, BoardStore board, shiftlead.run.SessionStore sessions,
+            BoardWatcher watcher, AgentClock agentClock, Clock clock) {
         this.agents = agents;
         this.runs = runs;
         this.board = board;
+        this.sessions = sessions;
         this.watcher = watcher;
         this.agentClock = agentClock;
         this.clock = clock;
@@ -47,12 +51,14 @@ class AgentRows {
     private Row row(Agent agent, ZonedDateTime now) {
         String when = agent.scheduled()
                 ? agent.cron() + " on " + agent.repo() + (agent.branch() == null ? "" : "@" + agent.branch())
-                : "issues in \"" + agent.boardColumn() + "\"" + (agent.eager() ? ", without waiting" : "");
+                : "issues in \"" + agent.boardColumn() + "\"" + (agent.eager() ? ", without waiting" : "")
+                        + (agent.remembers() ? ", remembering" : "");
         String rules = agent.scheduled() ? "" : board.rules(agent.id()).entrySet().stream()
                 .map(rule -> rule.getKey() + " → " + rule.getValue()).collect(Collectors.joining(", "));
         String[] state = state(agent, now);
         return new Row(agent, when, rules, state[0], state[1], runs.lastOf(agent.id()).orElse(null),
-                agent.scheduled() ? 0 : board.itemsIn(agent.projectId(), agent.boardColumn()).size());
+                agent.scheduled() ? 0 : board.itemsIn(agent.projectId(), agent.boardColumn()).size(),
+                sessions.countOf(agent.id()));
     }
 
     /** The agent's state as a word for its badge, and what it is doing in a few more. */

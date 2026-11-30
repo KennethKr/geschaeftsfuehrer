@@ -17,6 +17,7 @@ import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Component;
 
 import shiftlead.run.RunStore;
+import shiftlead.run.SessionStore;
 
 /**
  * Once a minute, looks at the boards for the agents that work on columns, and starts scheduled
@@ -33,6 +34,7 @@ class AgentClock {
     private final RunStore runs;
     private final AgentStarter starter;
     private final BoardWatcher watcher;
+    private final SessionStore sessions;
     private final Clock clock;
     private final int maxRunning;
     private final Duration catchUp;
@@ -42,7 +44,8 @@ class AgentClock {
     /** Agents that are due and waiting for a free slot, first come first served. */
     private final Set<Long> waiting = new LinkedHashSet<>();
 
-    AgentClock(AgentStore agents, RunStore runs, AgentStarter starter, BoardWatcher watcher, Clock clock,
+    AgentClock(AgentStore agents, RunStore runs, AgentStarter starter, BoardWatcher watcher,
+            SessionStore sessions, Clock clock,
             @Value("${shiftlead.agents.max-running}") int maxRunning,
             @Value("${shiftlead.agents.catch-up}") Duration catchUp,
             @Value("${shiftlead.agents.startup-delay}") Duration startupDelay,
@@ -51,6 +54,7 @@ class AgentClock {
         this.runs = runs;
         this.starter = starter;
         this.watcher = watcher;
+        this.sessions = sessions;
         this.clock = clock;
         this.maxRunning = maxRunning;
         this.catchUp = catchUp;
@@ -81,6 +85,7 @@ class AgentClock {
     /** Lines up every agent whose time has come by {@code now}, then starts as many as there is room for. */
     synchronized void tick(ZonedDateTime now) {
         watcher.look(now.toInstant());
+        sessions.sweep(now.toInstant());
         for (Agent agent : agents.scheduled()) {
             due(agent, now).ifPresent(moment -> {
                 agents.dealtWith(agent.id(), moment.toInstant());
