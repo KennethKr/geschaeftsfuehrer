@@ -29,6 +29,12 @@ A fine-grained token with read access to metadata and issues on the repos you ad
 
 To run skills, the token also needs write access to issues, contents and pull requests on those repos.
 
+## GitHub App (optional)
+
+To have Shiftlead act as a bot and not as you, give an organisation its own private GitHub App. On a project page, under "GitHub identity", press "Create a GitHub App for …". GitHub shows the app filled in; press "Create GitHub App", then install it on the repos Shiftlead should work on. Back on the project page, switch "Act as" to the organisation's GitHub App.
+
+You need to be an owner of the organisation. The app's private key is stored in the macOS keychain. Projects you do not switch keep using your personal token.
+
 ## Claude token
 
 Agents think with your Claude subscription. Create a long-lived token and store it; the second command prompts for it:

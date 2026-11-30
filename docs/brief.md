@@ -18,6 +18,8 @@ It is inspired by [formann](https://github.com/jervell/formann). Formann is cons
 | UI | Thymeleaf with htmx, server-sent events for live status and logs. Decided 29 November 2026 over React with Tailwind: one jar, no second build. |
 | GitHub signals | Polling, not webhooks. Works without a public endpoint and catches up after downtime. |
 | GitHub identity | A GitHub App (bot identity, per-repo permissions, short-lived tokens). Start with a personal token behind the same interface. |
+| GitHub App | A private GitHub App owned by an organisation gives Shiftlead a bot identity there. It is created from Shiftlead in one go with GitHub's manifest flow: the browser goes to GitHub with the app's definition filled in, comes back with a code that is exchanged for the app and its private key, goes on to install it, and comes back again. The app asks only for what Shiftlead uses, has no webhooks, and is private to its organisation; a second organisation gets its own. Its key is kept in the keychain. Tokens last an hour, are made from the key when needed, and are reused until five minutes before they lapse. |
+| Identity per project | Each project chooses who it acts as: the person, with their token, or its organisation's app. Switching to the app is only accepted when the app is installed and can see every repo of the project. Every run records who it acted as. Commits carry that identity's name. The bot's own comments are recognised by its account; with the personal token, by the hidden marker. A bot cannot approve a pull request it opened, so formal approvals still need a person or a second app. |
 | GitHub token | Read from `SHIFTLEAD_GITHUB_TOKEN`, else the macOS keychain (service `shiftlead-github`), on every call. The app starts without one. The `installation` table waits for the GitHub App. |
 | Browser exposure | Loopback binding does not stop other web pages in the browser. One filter refuses foreign `Host` headers (DNS rebinding) and foreign `Origin`s on state-changing requests (cross-site posts). |
 | Scope | Multiple repos from the start. Top-level concept is a "project" that points at one or more repos and optionally a Projects board. |
@@ -111,7 +113,7 @@ Each slice leaves the app runnable.
 6. **Agents**: per-project setup of both kinds, a clock that starts scheduled agents, and the board connection.
 7. **Board watcher and live column agents**: the snapshot, comments, the quiet wait, catch-up, the Activity trail, and moving issues on by rule.
 
-Later: GitHub App with an install flow, multiple installations, board polling for more than one project, webhooks as a second event source.
+Later: a second app for formal reviews, webhooks as a second event source, notifying a person.
 
 ## Open questions
 
