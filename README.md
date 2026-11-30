@@ -7,7 +7,7 @@ A local web UI and daemon for managing, scheduling and running Claude Code skill
 - [`docs/brief.md`](docs/brief.md): what we are building, the design decisions, and the build order.
 - [`CLAUDE.md`](CLAUDE.md): stack and conventions for Claude Code sessions in this repo.
 
-Status: slices 1 to 4 are built (projects, repos, skill library, manual runs). Next is slice 5, the poller, in the brief.
+Status: slices 1 to 5 are built (projects, repos, skill library, runs on issues, jobs). Next is slice 6, agents on a schedule, in the brief.
 
 ## Running
 
@@ -45,6 +45,9 @@ security add-generic-password -U -s shiftlead-claude -a "$USER" -w
 
 ## Running a skill
 
-Runs need Docker. On a project page, paste an issue URL, choose a skill and press "Run now". The first run builds the `shiftlead-agent` image, which takes a minute.
+Runs need Docker. The first run builds the `shiftlead-agent` image, which takes a few minutes.
 
-Each run keeps its files under `data/runs/<id>/`: the prompt the agent was given, the skill, the clone it worked in, a readable `log.txt` and the raw `events.jsonl`.
+- **On an issue:** on a project page, paste an issue URL, choose a skill and press "Run now". The run works on the issue's own branch, `shiftlead/issue-<n>`, comments its result on the issue, and opens or updates a pull request if it committed anything. A later run on the same issue continues that branch.
+- **As a job:** leave the issue empty and pick a repo, and optionally a branch. A job has no issue; whatever it finds it raises as new issues, labelled `shiftlead`.
+
+Each run keeps its files under `data/runs/<id>/`: the prompt the agent was given, the skill, the clone it worked in, the issue drafts it left, a readable `log.txt` and the raw `events.jsonl`.

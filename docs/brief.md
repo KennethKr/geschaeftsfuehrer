@@ -26,6 +26,10 @@ It is inspired by [formann](https://github.com/jervell/formann). Formann is cons
 | Claude credential | A long-lived subscription token from `claude setup-token`, read from `SHIFTLEAD_CLAUDE_TOKEN` or the keychain (service `shiftlead-claude`) when a run starts, and passed to the container through the environment. |
 | Skills | Owned by Shiftlead, not by a repo or the host. Each is one `SKILL.md` stored in SQLite and mounted read-only into the run's container, where the prompt invokes it as a slash command. |
 | Container image | A default image built by Shiftlead from a bundled Dockerfile on first use; a repo can name its own image built on top of it. |
+| Issue is the unit of work | Skills chain through issue states (triage, develop, review, QA), not through pull requests. An issue has one work branch, `shiftlead/issue-<n>`: each run continues it, later commits update the same pull request, and every run's comment lands on the issue so the next run reads it. A review is a comment starting `Status: approve` or `Status: request changes`; a formal GitHub approval needs the bot identity. |
+| Jobs | A run can also be a job: no issue, just a repo on a branch. What a job has to say it raises as new issues, one per finding or idea, which land in the backlog. The agent writes one markdown file per issue into a folder; the daemon files them, labelled `shiftlead` and `shiftlead:<skill>`, if the run succeeds. The prompt lists what that skill raised before so nothing is raised twice. Any run may raise issues this way. |
+| Agents | A skill is a tool on the shelf. An agent is a skill put to work in a project: a name, a skill, optional extra instructions, and when it works: on issues in a state (run when an issue enters it, and again when a person comments while it is there), or on a schedule as a job. This is the "skill binding" below. Not built yet. |
+| Default image | Tagged with a hash of the bundled Dockerfile, so a changed Dockerfile is built on the next run. It carries `crapper`, `dryer` and `mutator`, pinned to exact commits. |
 | Run limits | A Stop button, a 60-minute limit, and a 15-minute limit on silence. One active run per issue, enforced by a unique index. Runs left running by a restart are marked interrupted. |
 | Baseline prompt | Every skill inherits a shared preamble: read the issue and its full comment history, then decide the next step. A skill adds only its own job. |
 
@@ -33,10 +37,10 @@ It is inspired by [formann](https://github.com/jervell/formann). Formann is cons
 
 - **Project**: a named unit of work. Points at one or more repos and optionally a GitHub Projects board, and holds project-level settings (which column means "TODO", default model, concurrency limit).
 - **Skill**: a prompt plus defaults, defined once in a library.
-- **Skill binding**: a skill enabled for a project, with that project's triggers and overrides.
+- **Agent** (earlier "skill binding"): a skill put to work in a project, with its own name, extra instructions and trigger.
 - **Trigger**: either a schedule (cron expression) or an event (type plus filters such as repo, label, board column, author).
 - **Event**: something that happened on GitHub, produced by the poller: `issue.created`, `comment.added`, `status.changed`, and so on.
-- **Run**: one execution of a skill binding, usually for one issue, in one container.
+- **Run**: one execution of a skill in one container, either on an issue or as a job on a branch.
 
 ## Data model
 
@@ -97,9 +101,10 @@ Each slice leaves the app runnable.
 2. **Projects and GitHub read access**: create a project by pasting a repo (it is named after the repo and can be renamed), add and remove further repos, authenticate with a personal token behind the GitHub interface, and show each repo's live status. No issue list: GitHub is where issues are worked on, so Shiftlead only links to them from events and runs.
 3. **Skill library**: create, edit and delete skills (a name and a prompt), and enable them per project. No triggers yet.
 4. **Manual run**: paste an issue URL and choose a skill; the run happens in a container, streams its log to the page, and ends in a comment and, if there are commits, a pull request. Done before the poller because it carries the most risk (Docker, the Claude CLI, its event stream) and is the first point where the app does useful work. Starting a run is one operation that triggers will call too.
-5. **Poller and events**: poll with `since` and ETags, store deduplicated events, show an event feed.
-6. **Triggers**: connect events and schedules to skill bindings, with debounce, one run per issue, and the self-comment filter.
-7. **Triage skill and baseline prompt**: the first real skill, working on the TODO column of a board.
+5. **Work branch per issue, and jobs**: runs continue an issue's branch; a run without an issue is a job that raises issues.
+6. **Agents on a schedule**: per-project setup (skill, repo, branch, schedule) and a clock that starts jobs. Needs no poller.
+7. **Poller and events**: poll with `since` and ETags, store deduplicated events, show an event feed.
+8. **Agents on issue states**: run when an issue enters a state and when a person comments there, with debounce, one run per issue, and the self-comment filter. Decide then whether a state is a label or a Projects board column.
 
 Later: GitHub App with an install flow, multiple installations, board polling for more than one project, webhooks as a second event source.
 
