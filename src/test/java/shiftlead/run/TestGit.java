@@ -28,6 +28,13 @@ public final class TestGit {
         }
     }
 
+    /** Deletes every branch under {@code refs/heads/<prefix>} in a bare repo. */
+    public static void deleteBranches(Path bare, String prefix) {
+        for (String ref : git(bare, "for-each-ref", "--format=%(refname)", "refs/heads/" + prefix).lines().toList()) {
+            git(bare, "update-ref", "-d", ref);
+        }
+    }
+
     /** Commits everything in {@code repo}, the way an agent in the sandbox would. */
     public static void commit(Path repo, String message) {
         git(repo, "add", "--all");

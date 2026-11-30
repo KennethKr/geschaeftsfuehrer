@@ -44,6 +44,58 @@ class GitWorkspaceTest {
         assertThat(Files.readString(checkout.repo().resolve("README.md"))).isEqualTo("# Hello-World\n");
         assertThat(TestGit.git(checkout.repo(), "branch", "--show-current")).isEqualTo(BRANCH);
         assertThat(checkout.base()).isEqualTo(TestGit.git(remote, "rev-parse", "main"));
+        assertThat(checkout.baseBranch()).isEqualTo("main");
+        assertThat(checkout.continued()).isFalse();
+    }
+
+    @Test
+    void aLaterRunContinuesOnTheBranchAnEarlierRunPushed() throws Exception {
+        Checkout first = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
+        Files.writeString(first.repo().resolve("fix.txt"), "fixed\n");
+        TestGit.commit(first.repo(), "Fix the greeting");
+        git.collect(first);
+        git.push(HELLO, first);
+
+        Checkout second = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("second")));
+
+        assertThat(second.continued()).isTrue();
+        assertThat(second.baseBranch()).isEqualTo("main");
+        assertThat(TestGit.git(second.repo(), "branch", "--show-current")).isEqualTo(BRANCH);
+        assertThat(second.repo().resolve("fix.txt")).exists();
+        assertThat(second.base()).isEqualTo(TestGit.git(remote, "rev-parse", BRANCH));
+        // The default branch is there to compare against.
+        assertThat(TestGit.git(second.repo(), "log", "--format=%s", "origin/main..HEAD")).isEqualTo("Fix the greeting");
+    }
+
+    @Test
+    void aLaterRunsCommitsAreAddedToTheSameBranchAndOnlyTheNewOnesAreCounted() throws Exception {
+        Checkout first = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
+        Files.writeString(first.repo().resolve("fix.txt"), "fixed\n");
+        TestGit.commit(first.repo(), "Fix the greeting");
+        git.collect(first);
+        git.push(HELLO, first);
+        Checkout second = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("second")));
+        Files.writeString(second.repo().resolve("fix.txt"), "fixed properly\n");
+        TestGit.commit(second.repo(), "Address the review");
+
+        assertThat(git.collect(second)).isEqualTo(1);
+        git.push(HELLO, second);
+
+        assertThat(TestGit.git(remote, "log", "--format=%s", BRANCH))
+                .isEqualTo("Address the review\nFix the greeting\nInitial commit");
+    }
+
+    @Test
+    void aReviewThatCommitsNothingLeavesTheBranchAlone() throws Exception {
+        Checkout first = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
+        Files.writeString(first.repo().resolve("fix.txt"), "fixed\n");
+        TestGit.commit(first.repo(), "Fix the greeting");
+        git.collect(first);
+        git.push(HELLO, first);
+
+        Checkout review = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("review")));
+
+        assertThat(git.collect(review)).isZero();
     }
 
     @Test
@@ -105,13 +157,13 @@ class GitWorkspaceTest {
     }
 
     @Test
-    void anExistingBranchIsNeverOverwritten() throws Exception {
+    void workSomeoneElsePushedMeanwhileIsNeverOverwritten() throws Exception {
         Checkout first = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
+        Checkout second = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("second")));
         Files.writeString(first.repo().resolve("a.txt"), "a\n");
         TestGit.commit(first.repo(), "First run");
         git.collect(first);
         git.push(HELLO, first);
-        Checkout second = git.checkOut(HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("second")));
         Files.writeString(second.repo().resolve("b.txt"), "b\n");
         TestGit.commit(second.repo(), "Second run");
         git.collect(second);
@@ -124,7 +176,7 @@ class GitWorkspaceTest {
     void aRepoThatCannotBeClonedFailsWithGitsOwnWords() {
         assertThatThrownBy(() -> git.checkOut(new RepoRef("octocat", "missing"), "main", BRANCH, runDir))
                 .isInstanceOf(GitFailed.class)
-                .hasMessageStartingWith("git clone failed:")
+                .hasMessageStartingWith("git ls-remote failed:")
                 .hasMessageContaining("missing");
     }
 

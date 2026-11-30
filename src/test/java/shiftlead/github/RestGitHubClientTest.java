@@ -293,6 +293,74 @@ class RestGitHubClientTest {
         assertThat(client.createComment(HELLO, 42, "hi")).isEqualTo(failed(Failure.UNREACHABLE));
     }
 
+    @Test
+    void findsTheOpenPullRequestForABranch() {
+        github.respond(REPO + "/pulls", 200, Map.of(),
+                "[{\"number\": 43, \"html_url\": \"https://github.com/octocat/Hello-World/pull/43\"}]");
+
+        assertThat(client.findOpenPullRequest(HELLO, "shiftlead/issue-42"))
+                .isEqualTo(new Ok<>(Optional.of("https://github.com/octocat/Hello-World/pull/43")));
+        assertThat(github.requests()).containsExactly(GitHubStub.Request.get(
+                REPO + "/pulls?head=octocat:shiftlead/issue-42&state=open&per_page=1", AUTH));
+    }
+
+    @Test
+    void aBranchWithoutAnOpenPullRequestHasNone() {
+        github.respond(REPO + "/pulls", 200, Map.of(), "[]");
+
+        assertThat(client.findOpenPullRequest(HELLO, "shiftlead/issue-42")).isEqualTo(new Ok<>(Optional.empty()));
+    }
+
+    @Test
+    void aPullRequestAnswerWithoutAUrlIsUnreachable() {
+        github.respond(REPO + "/pulls", 200, Map.of(), "[{\"number\": 43}]");
+
+        assertThat(client.findOpenPullRequest(HELLO, "b")).isEqualTo(failed(Failure.UNREACHABLE));
+    }
+
+    @Test
+    void opensAnIssueWithLabelsAndAnswersWithItsUrl() {
+        github.respond("POST", REPO + "/issues", 201, Map.of(),
+                "{\"number\": 50, \"html_url\": \"https://github.com/octocat/Hello-World/issues/50\"}");
+
+        GitHubResult<String> opened = client.createIssue(HELLO,
+                new IssueDraft("SQL injection in search", "The `q` parameter…", List.of("shiftlead", "shiftlead:security-sweep")));
+
+        assertThat(opened).isEqualTo(new Ok<>("https://github.com/octocat/Hello-World/issues/50"));
+        GitHubStub.Request sent = github.requests().get(0);
+        assertThat(sent.method()).isEqualTo("POST");
+        assertThat(sent.path()).isEqualTo(REPO + "/issues");
+        assertThat(sent.body())
+                .contains("\"title\":\"SQL injection in search\"")
+                .contains("\"body\":\"The `q` parameter…\"")
+                .contains("\"labels\":[\"shiftlead\",\"shiftlead:security-sweep\"]");
+    }
+
+    @Test
+    void listsWhatHasBeenFiledUnderALabelWithHowEachEnded() {
+        github.respond(REPO + "/issues", 200, Map.of(), """
+                [{"number": 50, "title": "SQL injection in search", "state": "open", "state_reason": null},
+                 {"number": 48, "title": "Debug endpoint is public", "state": "closed", "state_reason": "completed"},
+                 {"number": 47, "title": "Rotate the session key", "state": "closed", "state_reason": "not_planned"},
+                 {"number": 46, "title": "A pull request", "state": "open", "pull_request": {"url": "x"}}]""");
+
+        assertThat(client.listFiled(HELLO, "shiftlead:security-sweep")).isEqualTo(new Ok<>(List.of(
+                new FiledIssue("SQL injection in search", "open"),
+                new FiledIssue("Debug endpoint is public", "closed as completed"),
+                new FiledIssue("Rotate the session key", "closed as not planned"))));
+        assertThat(github.requests()).containsExactly(GitHubStub.Request.get(
+                REPO + "/issues?labels=shiftlead:security-sweep&state=all&per_page=100", AUTH));
+    }
+
+    @Test
+    void aFiledIssueWithoutATitleOrStateIsUnreachable() {
+        github.respond(REPO + "/issues", 200, Map.of(), "[{\"number\": 50, \"state\": \"open\"}]");
+        assertThat(client.listFiled(HELLO, "l")).isEqualTo(failed(Failure.UNREACHABLE));
+
+        github.respond(REPO + "/issues", 200, Map.of(), "[{\"number\": 50, \"title\": \"t\"}]");
+        assertThat(client.listFiled(HELLO, "l")).isEqualTo(failed(Failure.UNREACHABLE));
+    }
+
     private static String without(String fixture, String field) {
         String key = field.substring(0, field.indexOf(':'));
         String whole = GitHubStub.fixture(fixture);

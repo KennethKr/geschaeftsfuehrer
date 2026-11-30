@@ -20,18 +20,38 @@ public class RunStore {
         this.jdbc = jdbc;
     }
 
-    /** Records a new running run, unless the issue already has one. Either way, answers the active run. */
+    /**
+     * Records a new running run. An issue has at most one active run, so starting a second one
+     * answers the first instead. Jobs have no such limit.
+     */
     public Run startOrJoin(NewRun run) {
-        jdbc.sql("insert or ignore into run (project_id, repo_id, issue_number, issue_title, issue_url, skill_name,"
-                        + " skill_description, skill_instructions, trigger, status)"
-                        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'running')")
+        Long inserted = jdbc.sql("insert or ignore into run (project_id, repo_id, issue_number, issue_title,"
+                        + " issue_url, target_branch, skill_name, skill_description, skill_instructions, trigger,"
+                        + " status) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running') returning id")
                 .params(run.projectId(), run.repoId(), run.issueNumber(), run.issueTitle(), run.issueUrl(),
-                        run.skillName(), run.skillDescription(), run.skillInstructions(), run.trigger())
-                .update();
+                        run.targetBranch(), run.skillName(), run.skillDescription(), run.skillInstructions(),
+                        run.trigger())
+                .query(Long.class).optional().orElse(null);
+        if (inserted != null) {
+            return run(inserted).orElseThrow();
+        }
         return jdbc.sql(SELECT + " where run.repo_id = ? and run.issue_number = ? and run.status = 'running'")
                 .params(run.repoId(), run.issueNumber())
                 .query(RunStore::run)
                 .single();
+    }
+
+    /** A filed issue, as the run page lists it. */
+    public record Filed(String title, String url) {}
+
+    void filed(long id, String title, String url) {
+        change("insert or ignore into run_filed_issue (run_id, url, title) values (?, ?, ?)", id, url, title);
+    }
+
+    /** The issues a run raised, in the order GitHub numbered them. */
+    public List<Filed> filedBy(long id) {
+        return jdbc.sql("select title, url from run_filed_issue where run_id = ? order by length(url), url")
+                .param(id).query(Filed.class).list();
     }
 
     public Optional<Run> run(long id) {
@@ -49,26 +69,28 @@ public class RunStore {
     }
 
     void branch(long id, String branch) {
-        jdbc.sql("update run set branch = ? where id = ?").params(branch, id).update();
+        change("update run set branch = ? where id = ?", branch, id);
     }
 
     void delivered(long id, String commentUrl, String pullRequestUrl) {
-        jdbc.sql("update run set comment_url = ?, pull_request_url = ? where id = ?")
-                .params(commentUrl, pullRequestUrl, id).update();
+        change("update run set comment_url = ?, pull_request_url = ? where id = ?", commentUrl, pullRequestUrl, id);
     }
 
     /** Ends a run. A run that has already ended keeps its first ending. */
     void finish(long id, RunStatus status, String detail, String result) {
-        jdbc.sql("update run set status = ?, detail = ?, result = ?,"
-                        + " finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
-                        + " where id = ? and status = 'running'")
-                .params(status.stored(), detail, result, id).update();
+        change("update run set status = ?, detail = ?, result = ?,"
+                + " finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
+                + " where id = ? and status = 'running'", status.stored(), detail, result, id);
+    }
+
+    private void change(String sql, Object... values) {
+        jdbc.sql(sql).params(values).update();
     }
 
     private static Run run(ResultSet row, int rowNumber) throws SQLException {
         return new Run(row.getLong("id"), row.getLong("project_id"), row.getLong("repo_id"),
-                row.getString("repo_name"), row.getInt("issue_number"), row.getString("issue_title"),
-                row.getString("issue_url"), row.getString("skill_name"), row.getString("skill_description"),
+                row.getString("repo_name"), (Integer) row.getObject("issue_number"), row.getString("issue_title"),
+                row.getString("issue_url"), row.getString("target_branch"), row.getString("skill_name"), row.getString("skill_description"),
                 row.getString("skill_instructions"), row.getString("trigger"),
                 RunStatus.ofStored(row.getString("status")), row.getString("detail"), row.getString("result"),
                 row.getString("comment_url"), row.getString("pull_request_url"), row.getString("branch"),

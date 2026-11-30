@@ -14,14 +14,18 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 import shiftlead.github.GitHubClient;
 import shiftlead.github.GitHubRepo;
+import shiftlead.github.FiledIssue;
 import shiftlead.github.GitHubResult;
+import shiftlead.github.Issue;
 import shiftlead.github.IssueComment;
+import shiftlead.github.IssueDraft;
 import shiftlead.github.PullRequestDraft;
 import shiftlead.run.DockerSandbox.Exit;
 import shiftlead.run.DockerSandbox.Job;
@@ -29,19 +33,28 @@ import shiftlead.run.DockerSandbox.Limits;
 import shiftlead.run.DockerSandbox.SandboxFailed;
 import shiftlead.run.GitWorkspace.Checkout;
 import shiftlead.run.GitWorkspace.GitFailed;
+import shiftlead.run.RunPrompt.Workspace;
+import shiftlead.run.RunRequest.Target;
 
 /**
- * Drives a run from start to finish: read the issue, clone the repo, run the agent in its
- * sandbox, and only if the agent succeeded, push its commits, open a pull request and comment.
- * The agent never holds GitHub credentials; everything that reaches GitHub goes through here.
+ * Drives a run from start to finish: clone the repo, run the agent in its sandbox, and only if
+ * the agent succeeded, push its commits, open or update a pull request, comment on the issue
+ * and file the issues it wants raised. The agent never holds GitHub credentials; everything
+ * that reaches GitHub goes through here.
  */
 @Service
 public class RunService {
 
     private static final Logger LOG = LoggerFactory.getLogger(RunService.class);
 
-    /** Marks Shiftlead's own comments, so the poller can ignore them and never answer itself. */
+    /** Marks what Shiftlead writes on GitHub, so the poller can ignore it and never answer itself. */
     public static final String COMMENT_MARKER = "<!-- shiftlead:run:%d -->";
+
+    /** On every issue Shiftlead files. */
+    public static final String LABEL = "shiftlead";
+
+    /** GitHub's limit on a label's length. */
+    private static final int MAX_LABEL = 50;
 
     /** A run ends early with this when a step cannot go on. The message is what the person is told. */
     private static final class RunFailed extends Exception {
@@ -57,17 +70,19 @@ public class RunService {
     private final GitWorkspace git;
     private final DockerSandbox sandbox;
     private final Limits limits;
+    private final int maxIssues;
     private final ExecutorService runs = Executors.newVirtualThreadPerTaskExecutor();
     private final Map<Long, AtomicBoolean> stopRequests = new ConcurrentHashMap<>();
 
     RunService(RunStore store, RunLog log, GitHubClient github, GitWorkspace git, DockerSandbox sandbox,
-            Limits limits) {
+            Limits limits, @Value("${shiftlead.runs.max-issues}") int maxIssues) {
         this.store = store;
         this.log = log;
         this.github = github;
         this.git = git;
         this.sandbox = sandbox;
         this.limits = limits;
+        this.maxIssues = maxIssues;
     }
 
     /** Starts a run, or answers the one already active on that issue. */
@@ -105,8 +120,7 @@ public class RunService {
         String detail = null;
         String result = null;
         try {
-            log.append(runId, "Run " + runId + ": " + request.skillName() + " on "
-                    + request.repo().owner() + "/" + request.repo().name() + "#" + request.issue().number());
+            log.append(runId, "Run " + runId + ": " + request.skillName() + " on " + describe(request));
             Checkout checkout = prepare(runId, request);
             AtomicReference<AgentEvent.Outcome> outcome = new AtomicReference<>();
             Exit exit = sandbox.run(job(runId, request, checkout), line -> {
@@ -143,26 +157,53 @@ public class RunService {
         }
     }
 
+    private static String describe(RunRequest request) {
+        String repo = request.repo().owner() + "/" + request.repo().name();
+        return switch (request.target()) {
+            case Target.OnIssue onIssue -> repo + "#" + onIssue.issue().number();
+            case Target.OnBranch onBranch -> repo + "@" + onBranch.branch();
+        };
+    }
+
+    /** The label that ties filed issues to the skill that raised them. */
+    static String skillLabel(String skill) {
+        String label = LABEL + ":" + skill;
+        return label.length() > MAX_LABEL ? label.substring(0, MAX_LABEL) : label;
+    }
+
     /** Everything up to the moment the container can start. */
     private Checkout prepare(long runId, RunRequest request)
             throws RunFailed, GitFailed, SandboxFailed, InterruptedException {
         Path directory = log.directory(runId);
-        log.append(runId, "Reading the issue and its comments…");
-        List<IssueComment> comments = answer(github.listComments(request.repo(), request.issue().number()),
-                "Could not read the issue's comments");
-        GitHubRepo repo = answer(github.getRepo(request.repo()), "Could not read the repo");
-
-        String branch = "shiftlead/issue-" + request.issue().number() + "-run-" + runId;
-        store.branch(runId, branch);
-        log.append(runId, "Cloning " + repo.defaultBranch() + " onto " + branch + "…");
-        Checkout checkout = git.checkOut(request.repo(), repo.defaultBranch(), branch, directory);
-
+        String boundary = RunPrompt.boundary();
+        Checkout checkout;
+        String prompt;
+        switch (request.target()) {
+            case Target.OnIssue onIssue -> {
+                Issue issue = onIssue.issue();
+                log.append(runId, "Reading the issue and its comments…");
+                List<IssueComment> comments = answer(github.listComments(request.repo(), issue.number()),
+                        "Could not read the issue's comments");
+                GitHubRepo repo = answer(github.getRepo(request.repo()), "Could not read the repo");
+                // One branch per issue, so each run builds on the last and the pull request follows along.
+                checkout = checkOut(runId, request, repo.defaultBranch(), "shiftlead/issue-" + issue.number());
+                prompt = RunPrompt.forIssue(request.skillName(), request.repo(), workspace(checkout), issue,
+                        comments, boundary);
+            }
+            case Target.OnBranch onBranch -> {
+                List<FiledIssue> filed = answer(github.listFiled(request.repo(), skillLabel(request.skillName())),
+                        "Could not read what this skill has raised before");
+                checkout = checkOut(runId, request, onBranch.branch(),
+                        "shiftlead/job-" + request.skillName() + "-run-" + runId);
+                prompt = RunPrompt.forJob(request.skillName(), request.repo(), workspace(checkout), filed, boundary);
+            }
+        }
         try {
-            Files.writeString(Files.createDirectories(directory.resolve("input")).resolve("prompt.md"),
-                    RunPrompt.of(request.skillName(), request.repo(), branch, request.issue(), comments,
-                            RunPrompt.boundary()));
+            Files.writeString(Files.createDirectories(directory.resolve("input")).resolve("prompt.md"), prompt);
             SkillFile.write(directory.resolve("skills"), request.skillName(), request.skillDescription(),
                     request.skillInstructions());
+            // The agent writes its issue drafts here as another user, so anyone may write.
+            Files.createDirectories(directory.resolve("issues")).toFile().setWritable(true, false);
         } catch (IOException e) {
             throw new RunFailed("Could not write the run's input: " + e.getMessage());
         }
@@ -173,32 +214,79 @@ public class RunService {
         return checkout;
     }
 
+    private Checkout checkOut(long runId, RunRequest request, String baseBranch, String branch) throws GitFailed {
+        store.branch(runId, branch);
+        Checkout checkout = git.checkOut(request.repo(), baseBranch, branch, log.directory(runId));
+        log.append(runId, checkout.continued()
+                ? "Continuing on " + branch + "."
+                : "Started " + branch + " from " + baseBranch + ".");
+        return checkout;
+    }
+
+    private static Workspace workspace(Checkout checkout) {
+        return new Workspace(checkout.branch(), checkout.baseBranch(), checkout.continued());
+    }
+
     private Job job(long runId, RunRequest request, Checkout checkout) {
         Path directory = log.directory(runId);
         return new Job(runId, request.image(), checkout.repo(), directory.resolve("input"),
-                directory.resolve("skills"));
+                directory.resolve("skills"), directory.resolve("issues"));
     }
 
-    /** Sends a successful run's work to GitHub: its commits as a pull request, its closing message as a comment. */
+    /**
+     * Sends a successful run's work to GitHub: its commits as a pull request, its closing message
+     * as a comment on the issue it ran on, and the issues it wants raised.
+     */
     private void deliver(long runId, RunRequest request, Checkout checkout, String result)
             throws RunFailed, GitFailed {
-        int number = request.issue().number();
-        String pullRequest = null;
-        int commits = git.collect(checkout);
-        if (commits > 0) {
-            log.append(runId, "Pushing " + commits + " commit(s) on " + checkout.branch() + "…");
-            git.push(request.repo(), checkout);
-            pullRequest = answer(github.createPullRequest(request.repo(), new PullRequestDraft(
-                            request.issue().title(), checkout.branch(), checkout.baseBranch(), result + "\n\nRefs #" + number)),
-                    "Pushed " + checkout.branch() + " but could not open the pull request");
-            log.append(runId, "Opened " + pullRequest);
+        String marker = COMMENT_MARKER.formatted(runId);
+        String pullRequest = pullRequest(runId, request, checkout, result);
+        String comment = null;
+        if (request.target() instanceof Target.OnIssue onIssue) {
+            comment = answer(github.createComment(request.repo(), onIssue.issue().number(), result
+                            + (pullRequest == null ? "" : "\n\nPull request: " + pullRequest) + "\n\n" + marker),
+                    "Could not comment on the issue");
+            log.append(runId, "Commented: " + comment);
         }
-        String comment = answer(github.createComment(request.repo(), number, result
-                        + (pullRequest == null ? "" : "\n\nPull request: " + pullRequest)
-                        + "\n\n" + COMMENT_MARKER.formatted(runId)),
-                "Could not comment on the issue");
-        log.append(runId, "Commented: " + comment);
         store.delivered(runId, comment, pullRequest);
+
+        IssueDrafts drafts = IssueDrafts.read(log.directory(runId).resolve("issues"), maxIssues);
+        drafts.notes().forEach(note -> log.append(runId, note));
+        for (IssueDrafts.Draft draft : drafts.drafts()) {
+            String url = answer(github.createIssue(request.repo(), new IssueDraft(draft.title(),
+                            draft.body() + "\n\n" + marker, List.of(LABEL, skillLabel(request.skillName())))),
+                    "Could not raise \"" + draft.title() + "\"");
+            store.filed(runId, draft.title(), url);
+            log.append(runId, "Raised: " + url);
+        }
+    }
+
+    /** Pushes this run's commits, if any, and answers the pull request they are in. */
+    private String pullRequest(long runId, RunRequest request, Checkout checkout, String result)
+            throws RunFailed, GitFailed {
+        int commits = git.collect(checkout);
+        if (commits == 0) {
+            return null;
+        }
+        log.append(runId, "Pushing " + commits + " commit(s) on " + checkout.branch() + "…");
+        git.push(request.repo(), checkout);
+        String pushed = "Pushed " + checkout.branch() + " but could not ";
+        Optional<String> open = checkout.continued()
+                ? answer(github.findOpenPullRequest(request.repo(), checkout.branch()), pushed + "look for its pull request")
+                : Optional.empty();
+        if (open.isPresent()) {
+            log.append(runId, "Updated " + open.get());
+            return open.get();
+        }
+        PullRequestDraft draft = switch (request.target()) {
+            case Target.OnIssue onIssue -> new PullRequestDraft(onIssue.issue().title(), checkout.branch(),
+                    checkout.baseBranch(), result + "\n\nRefs #" + onIssue.issue().number());
+            case Target.OnBranch onBranch -> new PullRequestDraft(request.skillName() + ": changes from run " + runId,
+                    checkout.branch(), checkout.baseBranch(), result);
+        };
+        String opened = answer(github.createPullRequest(request.repo(), draft), pushed + "open the pull request");
+        log.append(runId, "Opened " + opened);
+        return opened;
     }
 
     private static <T> T answer(GitHubResult<T> result, String whatFailed) throws RunFailed {

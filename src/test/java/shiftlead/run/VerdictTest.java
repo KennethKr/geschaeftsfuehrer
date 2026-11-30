@@ -18,6 +18,13 @@ class VerdictTest {
     static final Optional<Outcome> DONE = Optional.of(new Outcome(true, "Done."));
 
     @Test
+    void aSkillsLabelStaysWithinGitHubsFiftyCharacters() {
+        assertThat(RunService.skillLabel("triage")).isEqualTo("shiftlead:triage");
+        assertThat(RunService.skillLabel("a".repeat(40))).isEqualTo("shiftlead:" + "a".repeat(40)).hasSize(50);
+        assertThat(RunService.skillLabel("a".repeat(64))).isEqualTo("shiftlead:" + "a".repeat(40)).hasSize(50);
+    }
+
+    @Test
     void anAgentThatFinishedCleanlySucceeds() {
         assertThat(Verdict.of(new Exit(End.EXITED, 0), DONE, LIMITS)).isEqualTo(new Verdict(RunStatus.SUCCEEDED, null));
     }

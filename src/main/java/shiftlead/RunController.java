@@ -4,6 +4,7 @@ import static shiftlead.Pages.existing;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
@@ -17,12 +18,14 @@ import org.springframework.web.util.HtmlUtils;
 
 import jakarta.servlet.http.HttpServletResponse;
 import shiftlead.github.GitHubClient;
+import shiftlead.github.GitHubRepo;
 import shiftlead.github.GitHubResult;
 import shiftlead.github.Issue;
 import shiftlead.github.IssueRef;
 import shiftlead.run.Run;
 import shiftlead.run.RunLog;
 import shiftlead.run.RunRequest;
+import shiftlead.run.RunRequest.Target;
 import shiftlead.run.RunService;
 import shiftlead.run.RunStore;
 
@@ -30,6 +33,9 @@ import shiftlead.run.RunStore;
 class RunController {
 
     private static final String RUN = "run";
+
+    /** Branch names git accepts, and never anything git would read as an option. */
+    private static final Pattern BRANCH = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._/-]{0,200}");
 
     /** A start form sent back for correction. The message is what the person is told. */
     private static final class Rejected extends RuntimeException {
@@ -58,24 +64,29 @@ class RunController {
         this.page = page;
     }
 
-    /** "Run now": one skill on one issue. Triggers will start runs through the same {@link RunService#start}. */
+    /**
+     * "Run now": a skill on one issue, or as a job on a repo's branch when no issue is given.
+     * Agents will start runs through the same {@link RunService#start}.
+     */
     @PostMapping("/projects/{projectId}/runs")
-    String start(@PathVariable long projectId, @RequestParam String issue,
+    String start(@PathVariable long projectId, @RequestParam(defaultValue = "") String issue,
+            @RequestParam(name = "repo", required = false) Long repoId,
+            @RequestParam(defaultValue = "") String branch,
             @RequestParam(name = "skill", required = false) Long skillId, Model model, HttpServletResponse response) {
         Project project = existing(projects.project(projectId));
         try {
             Skill skill = need(Optional.ofNullable(skillId).flatMap(skills::skill), "Choose a skill.");
-            IssueRef ref = need(IssueRef.parse(issue),
-                    "Enter an issue as its GitHub URL, as owner/name#12, or as a number.");
-            Repo repo = repoOf(ref, projects.reposOf(projectId));
-            Issue found = issue(repo, ref.number());
-            Run run = service.start(new RunRequest(projectId, repo.id(), repo.ref(), repo.imageOrDefault(), found,
-                    skill.name(), skill.description(), skill.instructions(), "manual"));
+            List<Repo> repos = projects.reposOf(projectId);
+            Where where = issue.isBlank() ? onRepo(repoId, branch, repos) : onIssue(issue, repos);
+            Run run = service.start(new RunRequest(projectId, where.repo().id(), where.repo().ref(),
+                    where.repo().imageOrDefault(), where.target(), skill.name(), skill.description(),
+                    skill.instructions(), "manual"));
             return "redirect:/runs/" + run.id();
         } catch (Rejected rejected) {
             Pages.rejected(response);
             model.addAttribute("runProblem", rejected.getMessage());
             model.addAttribute("typedIssue", issue);
+            model.addAttribute("typedBranch", branch);
             page.fill(project, model);
             return ProjectPage.VIEW;
         }
@@ -85,6 +96,7 @@ class RunController {
     String show(@PathVariable long runId, Model model) {
         Run run = existing(runs.run(runId));
         model.addAttribute("run", run);
+        model.addAttribute("filed", runs.filedBy(runId));
         // A running run's log arrives over the event stream, so that nothing is shown twice.
         model.addAttribute("log", run.running() ? "" : log.read(runId));
         return RUN;
@@ -118,6 +130,35 @@ class RunController {
         existing(runs.run(runId));
         service.requestStop(runId);
         return "redirect:/runs/" + runId;
+    }
+
+    /** Which repo a run is on, and what it works on there. */
+    private record Where(Repo repo, Target target) {}
+
+    private Where onIssue(String typed, List<Repo> repos) {
+        IssueRef ref = need(IssueRef.parse(typed),
+                "Enter an issue as its GitHub URL, as owner/name#12, or as a number.");
+        Repo repo = repoOf(ref, repos);
+        return new Where(repo, new Target.OnIssue(issue(repo, ref.number())));
+    }
+
+    /** A job: the chosen repo, on the branch given or its default branch. */
+    private Where onRepo(Long repoId, String typedBranch, List<Repo> repos) {
+        Repo repo = repoId == null && repos.size() == 1
+                ? repos.get(0)
+                : need(repos.stream().filter(candidate -> Long.valueOf(candidate.id()).equals(repoId)).findFirst(),
+                        "Paste an issue URL, or choose a repo to run on.");
+        String branch = typedBranch.strip();
+        if (branch.isEmpty()) {
+            branch = switch (github.getRepo(repo.ref())) {
+                case GitHubResult.Ok<GitHubRepo> found -> found.value().defaultBranch();
+                case GitHubResult.Failed<GitHubRepo> failed ->
+                        throw new Rejected("Could not read " + repo.fullName() + ". " + failed.failure().message());
+            };
+        } else if (!BRANCH.matcher(branch).matches() || branch.contains("..")) {
+            throw new Rejected("That does not look like a branch name.");
+        }
+        return new Where(repo, new Target.OnBranch(branch));
     }
 
     /** The project's repo the issue belongs to. A bare number only works when there is no doubt which repo. */

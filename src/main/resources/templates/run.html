@@ -7,9 +7,11 @@
     <p><a th:href="@{/projects/{id}(id=${run.projectId()})}">Back to the project</a></p>
     <h1 th:text="'Run ' + ${run.id()}">Run 1</h1>
     <dl>
-        <dt>Issue</dt>
-        <dd><a th:href="${run.issueUrl()}" th:text="${run.issue()}">owner/name#1</a>
+        <dt th:unless="${run.job()}">Issue</dt>
+        <dd th:unless="${run.job()}"><a th:href="${run.issueUrl()}" th:text="${run.target()}">owner/name#1</a>
             <span th:text="${run.issueTitle()}">title</span></dd>
+        <dt th:if="${run.job()}">Job on</dt>
+        <dd th:if="${run.job()}" th:text="${run.target()}">owner/name@main</dd>
         <dt>Skill</dt>
         <dd th:text="${run.skillName()}">skill</dd>
         <dt>Started by</dt>
@@ -33,6 +35,13 @@
     <form method="post" th:if="${run.running()}" th:action="@{/runs/{id}/stop(id=${run.id()})}">
         <button>Stop</button>
     </form>
+
+    <th:block th:unless="${filed.isEmpty()}">
+        <h2>Issues raised</h2>
+        <ul>
+            <li th:each="issue : ${filed}"><a th:href="${issue.url()}" th:text="${issue.title()}">title</a></li>
+        </ul>
+    </th:block>
 
     <th:block th:if="${run.result()}">
         <h2>Result</h2>

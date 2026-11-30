@@ -76,7 +76,7 @@ abstract class AppTestBase {
 
     @BeforeEach
     void cleanSlate() {
-        for (String table : List.of("run", "project_repo", "repo", "project", "skill")) {
+        for (String table : List.of("run_filed_issue", "run", "project_repo", "repo", "project", "skill")) {
             jdbc.sql("delete from " + table).update();
         }
         GITHUB.reset();

@@ -38,7 +38,8 @@ class DockerSandboxTest {
         job = new Job(7, DockerSandbox.DEFAULT_IMAGE,
                 Files.createDirectories(temp.resolve("run/repo")),
                 Files.createDirectories(temp.resolve("run/input")),
-                Files.createDirectories(temp.resolve("run/skills")));
+                Files.createDirectories(temp.resolve("run/skills")),
+                Files.createDirectories(temp.resolve("run/issues")));
     }
 
     DockerSandbox sandbox(Limits limits) {
@@ -83,6 +84,7 @@ class DockerSandboxTest {
         assertThat(command).containsSubsequence("--volume", job.repo() + ":/repo");
         assertThat(command).containsSubsequence("--volume", job.input() + ":/shiftlead:ro");
         assertThat(command).containsSubsequence("--volume", job.skills() + ":/home/agent/.claude/skills:ro");
+        assertThat(command).containsSubsequence("--volume", job.issues() + ":/shiftlead-issues");
         assertThat(command).containsSubsequence("--env", "CLAUDE_CODE_OAUTH_TOKEN");
         assertThat(command).containsSubsequence("--env", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1");
         assertThat(command).containsSubsequence(DockerSandbox.DEFAULT_IMAGE, "sh", "-c");
@@ -175,7 +177,7 @@ class DockerSandboxTest {
     void anImageThatExistsIsNotRebuilt() throws Exception {
         sandbox(GENEROUS).ensureImage(DockerSandbox.DEFAULT_IMAGE, printed::add);
 
-        assertThat(docker.calls()).containsExactly("image inspect shiftlead-agent:latest");
+        assertThat(docker.calls()).containsExactly("image inspect " + DockerSandbox.DEFAULT_IMAGE);
         assertThat(printed).isEmpty();
     }
 
@@ -186,11 +188,12 @@ class DockerSandboxTest {
         sandbox(GENEROUS).ensureImage(DockerSandbox.DEFAULT_IMAGE, printed::add);
 
         Path context = temp.resolve("data/agent-image");
-        assertThat(docker.calls()).containsExactly("image inspect shiftlead-agent:latest",
-                "build --tag shiftlead-agent:latest " + context);
+        assertThat(docker.calls()).containsExactly("image inspect " + DockerSandbox.DEFAULT_IMAGE,
+                "build --tag " + DockerSandbox.DEFAULT_IMAGE + " --tag shiftlead-agent:latest " + context);
         assertThat(Files.readString(context.resolve("Dockerfile")))
-                .contains("@anthropic-ai/claude-code@").contains("USER agent").contains("/home/agent/.claude/skills");
-        assertThat(printed).containsExactly("Building shiftlead-agent:latest (first run only)…", "Step 1/1 : FROM fake");
+                .contains("@anthropic-ai/claude-code@").contains("USER agent").contains("/home/agent/.claude/skills")
+                .contains("unclebob/crapper@").contains("unclebob/dryer@").contains("unclebob/mutator@");
+        assertThat(printed).containsExactly("Building " + DockerSandbox.DEFAULT_IMAGE + " (first run only)…", "Step 1/1 : FROM fake");
     }
 
     @Test
@@ -198,7 +201,7 @@ class DockerSandboxTest {
         docker.flag("image-missing").flag("build-fails");
 
         assertThatThrownBy(() -> sandbox(GENEROUS).ensureImage(DockerSandbox.DEFAULT_IMAGE, printed::add))
-                .isInstanceOf(SandboxFailed.class).hasMessage("Building shiftlead-agent:latest failed.");
+                .isInstanceOf(SandboxFailed.class).hasMessage("Building " + DockerSandbox.DEFAULT_IMAGE + " failed.");
     }
 
     @Test
@@ -208,6 +211,11 @@ class DockerSandboxTest {
         assertThatThrownBy(() -> sandbox(GENEROUS).ensureImage("webshop-agent:latest", printed::add))
                 .isInstanceOf(SandboxFailed.class).hasMessageContaining("webshop-agent:latest was not found");
         assertThat(docker.calls()).containsExactly("image inspect webshop-agent:latest");
+    }
+
+    @Test
+    void theDefaultImageIsNamedAfterItsDockerfileSoAChangedOneIsRebuilt() {
+        assertThat(DockerSandbox.DEFAULT_IMAGE).matches("shiftlead-agent:[0-9a-f]{12}");
     }
 
     // --- Network ---

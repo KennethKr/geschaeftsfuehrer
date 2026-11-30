@@ -29,10 +29,12 @@ public class GitWorkspace {
 
     /** A run's clone, on its own branch, and where its commits are collected. */
     /**
-     * @param baseBranch the branch the run started from, and the pull request's target
-     * @param base       the commit the run started from
+     * @param baseBranch the branch the work will be merged into, and the pull request's target
+     * @param base       the commit the run started from; commits after it are this run's
+     * @param continued  whether {@code branch} already existed and holds earlier work
      */
-    public record Checkout(Path repo, Path outbox, String branch, String baseBranch, String base) {}
+    public record Checkout(Path repo, Path outbox, String branch, String baseBranch, String base,
+            boolean continued) {}
 
     public static class GitFailed extends Exception {
 
@@ -49,14 +51,29 @@ public class GitWorkspace {
         this.tokens = tokens;
     }
 
-    /** Clones {@code baseBranch} into {@code runDir/repo} and starts {@code branch} there. */
+    /**
+     * Clones the repo into {@code runDir/repo} on {@code branch}: continuing it if an earlier run
+     * pushed it, otherwise starting it from {@code baseBranch}.
+     */
     public Checkout checkOut(RepoRef repo, String baseBranch, String branch, Path runDir) throws GitFailed {
         Path clone = runDir.resolve("repo");
+        boolean continued = remoteHas(repo, branch);
         git("clone", authentication(tokens.token()), null,
-                "clone", "--quiet", "--single-branch", "--branch", baseBranch, url(repo), clone.toString());
-        git("checkout", Map.of(), clone, "checkout", "--quiet", "-b", branch);
+                "clone", "--quiet", "--branch", continued ? branch : baseBranch, url(repo), clone.toString());
+        if (!continued) {
+            git("checkout", Map.of(), clone, "checkout", "--quiet", "-b", branch);
+        }
         String base = git("rev-parse", Map.of(), clone, "rev-parse", "HEAD").strip();
-        return new Checkout(clone, runDir.resolve("outbox.git"), branch, baseBranch, base);
+        return new Checkout(clone, runDir.resolve("outbox.git"), branch, baseBranch, base, continued);
+    }
+
+    private boolean remoteHas(RepoRef repo, String branch) throws GitFailed {
+        Processes.Finished listed = run("ls-remote", authentication(tokens.token()), null,
+                "ls-remote", "--exit-code", "--heads", url(repo), "refs/heads/" + branch);
+        if (listed.exitCode() != 0 && listed.exitCode() != 2) { // 2: the remote answered, and has no such branch
+            throw new GitFailed("git ls-remote failed: " + listed.output().strip());
+        }
+        return listed.ok();
     }
 
     /** Takes the agent's commits out of its clone. Answers how many there are. */
@@ -94,6 +111,15 @@ public class GitWorkspace {
 
     private static String git(String step, Map<String, String> extra, Path directory, String... arguments)
             throws GitFailed {
+        Processes.Finished finished = run(step, extra, directory, arguments);
+        if (!finished.ok()) {
+            throw new GitFailed("git " + step + " failed: " + finished.output().strip());
+        }
+        return finished.output();
+    }
+
+    private static Processes.Finished run(String step, Map<String, String> extra, Path directory,
+            String... arguments) throws GitFailed {
         List<String> command = new ArrayList<>(List.of("git"));
         command.addAll(List.of(arguments));
         Map<String, String> environment = new HashMap<>(extra);
@@ -102,11 +128,7 @@ public class GitWorkspace {
         environment.put("GIT_CONFIG_NOSYSTEM", "1");
         environment.put("GIT_TERMINAL_PROMPT", "0");
         try {
-            Processes.Finished finished = Processes.run(command, environment, directory);
-            if (!finished.ok()) {
-                throw new GitFailed("git " + step + " failed: " + finished.output().strip());
-            }
-            return finished.output();
+            return Processes.run(command, environment, directory);
         } catch (IOException e) {
             throw new GitFailed("git " + step + " could not start: " + e.getMessage());
         } catch (InterruptedException e) {

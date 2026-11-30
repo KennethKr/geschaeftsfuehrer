@@ -4,14 +4,29 @@ import shiftlead.github.Issue;
 import shiftlead.github.RepoRef;
 
 /**
- * Everything needed to start a run. The start form builds one today; triggers will build
+ * Everything needed to start a run. The start form builds one today; agents will build
  * the same thing, so nothing about starting a run lives in the UI.
  */
-public record RunRequest(long projectId, long repoId, RepoRef repo, String image, Issue issue, String skillName,
+public record RunRequest(long projectId, long repoId, RepoRef repo, String image, Target target, String skillName,
         String skillDescription, String skillInstructions, String trigger) {
 
+    /** What a run works on. */
+    public sealed interface Target {
+
+        /** One issue: the run reads it, works on the issue's branch, and comments on it. */
+        record OnIssue(Issue issue) implements Target {}
+
+        /** A job: no issue, just the repo as it is on a branch. What it has to say, it raises as issues. */
+        record OnBranch(String branch) implements Target {}
+    }
+
     NewRun record() {
-        return new NewRun(projectId, repoId, issue.number(), issue.title(), issue.htmlUrl(), skillName,
-                skillDescription, skillInstructions, trigger);
+        return switch (target) {
+            case Target.OnIssue onIssue -> new NewRun(projectId, repoId, onIssue.issue().number(),
+                    onIssue.issue().title(), onIssue.issue().htmlUrl(), null, skillName, skillDescription,
+                    skillInstructions, trigger);
+            case Target.OnBranch onBranch -> new NewRun(projectId, repoId, null, null, null, onBranch.branch(),
+                    skillName, skillDescription, skillInstructions, trigger);
+        };
     }
 }

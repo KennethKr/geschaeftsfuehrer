@@ -100,6 +100,26 @@ public class RestGitHubClient implements GitHubClient {
                 new ParameterizedTypeReference<CreatedJson>() {}, CreatedJson::url);
     }
 
+    @Override
+    public GitHubResult<Optional<String>> findOpenPullRequest(RepoRef ref, String branch) {
+        return call(HttpMethod.GET,
+                repoPath(ref) + "/pulls?head=" + ref.owner() + ":" + branch + "&state=open&per_page=1", null, 200,
+                new ParameterizedTypeReference<List<CreatedJson>>() {}, CreatedJson::firstUrl);
+    }
+
+    @Override
+    public GitHubResult<String> createIssue(RepoRef ref, IssueDraft draft) {
+        Map<String, Object> body = Map.of("title", draft.title(), "body", draft.body(), "labels", draft.labels());
+        return call(HttpMethod.POST, repoPath(ref) + "/issues", body, 201,
+                new ParameterizedTypeReference<CreatedJson>() {}, CreatedJson::url);
+    }
+
+    @Override
+    public GitHubResult<List<FiledIssue>> listFiled(RepoRef ref, String label) {
+        return call(HttpMethod.GET, repoPath(ref) + "/issues?labels=" + label + "&state=all&per_page=" + PAGE_SIZE,
+                null, 200, new ParameterizedTypeReference<List<FiledJson>>() {}, FiledJson::toFiled);
+    }
+
     private static String repoPath(RepoRef ref) {
         return "/repos/" + ref.owner() + "/" + ref.name();
     }
@@ -202,6 +222,31 @@ public class RestGitHubClient implements GitHubClient {
 
         Optional<String> url() {
             return Optional.ofNullable(htmlUrl);
+        }
+
+        /** The first one's URL, if there is a first; empty when one lacks its URL. */
+        static Optional<Optional<String>> firstUrl(List<CreatedJson> found) {
+            return found.isEmpty() ? Optional.of(Optional.empty()) : found.get(0).url().map(Optional::of);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record FiledJson(String title, String state, @JsonProperty("state_reason") String stateReason,
+            @JsonProperty("pull_request") Object pullRequest) {
+
+        static Optional<List<FiledIssue>> toFiled(List<FiledJson> page) {
+            List<FiledIssue> filed = new ArrayList<>();
+            for (FiledJson json : page) {
+                if (!present(json.title, json.state)) {
+                    return Optional.empty();
+                }
+                if (json.pullRequest == null) {
+                    filed.add(new FiledIssue(json.title, json.stateReason == null
+                            ? json.state
+                            : json.state + " as " + json.stateReason.replace('_', ' ')));
+                }
+            }
+            return Optional.of(filed);
         }
     }
 }

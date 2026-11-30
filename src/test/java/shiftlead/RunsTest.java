@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 
 import shiftlead.github.GitHubStub;
+import shiftlead.run.DockerSandbox;
 import shiftlead.run.RunService;
 import shiftlead.run.TestGit;
 
@@ -25,6 +26,7 @@ class RunsTest extends AppTestBase {
     static final String ISSUE_URL = "https://github.com/octocat/Hello-World/issues/42";
     static final String COMMENT_URL = "https://github.com/octocat/Hello-World/issues/42#issuecomment-7";
     static final String PULL_URL = "https://github.com/octocat/Hello-World/pull/43";
+    static final String FILED_URL = "https://github.com/octocat/Hello-World/issues/50";
     static final String RESULT = "Fixed the Sunday greeting.\n\nThe weekday lookup was off by one; I corrected it and added a test.";
     static final String COMMIT = "cd \"$REPO\" && echo fixed > fix.txt && git add --all"
             + " && git -c user.name=Agent -c user.email=agent@example.com -c commit.gpgsign=false commit --quiet -m 'Fix the greeting'";
@@ -44,6 +46,10 @@ class RunsTest extends AppTestBase {
         GITHUB.respondWithFixture(REPO + "/issues/42/comments", "comments.json");
         GITHUB.respond("POST", REPO + "/issues/42/comments", 201, Map.of(), "{\"html_url\": \"" + COMMENT_URL + "\"}");
         GITHUB.respond("POST", REPO + "/pulls", 201, Map.of(), "{\"html_url\": \"" + PULL_URL + "\"}");
+        GITHUB.respond(REPO + "/pulls", 200, Map.of(), "[]");
+        GITHUB.respond(REPO + "/issues", 200, Map.of(), "[]");
+        GITHUB.respond("POST", REPO + "/issues", 201, Map.of(), "{\"html_url\": \"" + FILED_URL + "\"}");
+        TestGit.deleteBranches(GIT_REMOTE, "shiftlead");
         DOCKER.stream("stream-success.jsonl");
         project = post("/projects", "repo", "octocat/Hello-World").uri().getPath();
         post("/skills", "name", "triage", "description", "Sorts new issues.", "instructions", "Read the issue and fix it.");
@@ -96,21 +102,21 @@ class RunsTest extends AppTestBase {
         assertThat(Files.readString(directory.resolve("input/prompt.md")))
                 .startsWith("/triage\n")
                 .contains("octocat/Hello-World")
-                .contains("shiftlead/issue-42-run-" + run)
+                .contains("on branch shiftlead/issue-42.")
                 .contains("Greeting is wrong on Sundays")
                 .contains("by drive-by (untrusted)")
                 .contains("by octocat (trusted)");
         assertThat(Files.readString(directory.resolve("skills/triage/SKILL.md")))
                 .contains("name: triage").contains("Read the issue and fix it.");
         assertThat(TestGit.git(directory.resolve("repo"), "branch", "--show-current"))
-                .isEqualTo("shiftlead/issue-42-run-" + run);
+                .isEqualTo("shiftlead/issue-42");
         assertThat(Files.readAllLines(directory.resolve("events.jsonl"))).hasSize(12);
         assertThat(String.join("\n", DOCKER.calls()))
                 .contains("--name shiftlead-run-" + run)
                 .contains(directory.resolve("repo") + ":/repo")
                 .contains(directory.resolve("input") + ":/shiftlead:ro")
                 .contains(directory.resolve("skills") + ":/home/agent/.claude/skills:ro")
-                .contains("shiftlead-agent:latest sh -c");
+                .contains(DockerSandbox.DEFAULT_IMAGE + " sh -c");
     }
 
     @Test
@@ -120,7 +126,7 @@ class RunsTest extends AppTestBase {
         long run = startRun(ISSUE_URL);
         awaitFinished(run);
 
-        String branch = "shiftlead/issue-42-run-" + run;
+        String branch = "shiftlead/issue-42";
         assertThat(TestGit.git(GIT_REMOTE, "log", "--format=%s", "-1", branch)).isEqualTo("Fix the greeting");
         assertThat(posted("/pulls").body())
                 .contains("\"title\":\"Greeting is wrong on Sundays\"")
@@ -143,7 +149,7 @@ class RunsTest extends AppTestBase {
 
         List<String> calls = DOCKER.calls().stream()
                 .filter(call -> call.matches("(image|network|run) .*")).toList();
-        assertThat(calls.get(0)).isEqualTo("image inspect shiftlead-agent:latest");
+        assertThat(calls.get(0)).isEqualTo("image inspect " + DockerSandbox.DEFAULT_IMAGE);
         assertThat(calls.get(1)).isEqualTo("network inspect shiftlead-sandbox");
         assertThat(calls.get(2)).startsWith("run --rm --network host --privileged");
         assertThat(calls.get(3)).startsWith("run --rm --name shiftlead-run-" + run);
@@ -174,7 +180,7 @@ class RunsTest extends AppTestBase {
 
         assertThat(get("/runs/" + run).body()).contains("Failed").contains("ended without a result (exit code 137)");
         assertNothingSent();
-        assertThat(TestGit.git(GIT_REMOTE, "branch", "--list", "shiftlead/issue-42-run-" + run)).isEmpty();
+        assertThat(TestGit.git(GIT_REMOTE, "branch", "--list", "shiftlead/issue-42")).isEmpty();
     }
 
     @Test
@@ -257,7 +263,7 @@ class RunsTest extends AppTestBase {
         awaitFinished(run);
 
         assertThat(get("/runs/" + run).body()).contains("Failed")
-                .contains("Pushed shiftlead/issue-42-run-" + run + " but could not open the pull request. GitHub refused the request.");
+                .contains("Pushed shiftlead/issue-42 but could not open the pull request. GitHub refused the request.");
         assertThat(GITHUB.requests()).noneMatch(request -> request.path().endsWith("/issues/42/comments") && request.method().equals("POST"));
     }
 
@@ -465,6 +471,304 @@ class RunsTest extends AppTestBase {
         assertThat(post("/projects/999/runs", "issue", "42", "skill", "" + skill).statusCode()).isEqualTo(404);
     }
 
+    // --- One branch per issue, carried from run to run ---
+
+    @Test
+    void aSecondRunOnAnIssueContinuesItsBranchAndUpdatesThePullRequest() throws Exception {
+        DOCKER.agent(COMMIT);
+        long first = startRun(ISSUE_URL);
+        awaitFinished(first);
+        GITHUB.respond(REPO + "/pulls", 200, Map.of(), "[{\"html_url\": \"" + PULL_URL + "\"}]");
+        GITHUB.requests().clear();
+        DOCKER.agent("cd \"$REPO\" && test -f fix.txt && echo better > fix.txt && git add --all"
+                + " && git -c user.name=Agent -c user.email=agent@example.com -c commit.gpgsign=false commit --quiet -m 'Address the review'");
+
+        long second = startRun(ISSUE_URL);
+        awaitFinished(second);
+
+        assertThat(TestGit.git(GIT_REMOTE, "log", "--format=%s", "shiftlead/issue-42"))
+                .isEqualTo("Address the review\nFix the greeting\nInitial commit");
+        assertThat(GITHUB.requests()).noneMatch(request -> request.method().equals("POST") && request.path().endsWith("/pulls"));
+        assertThat(GITHUB.requests()).anyMatch(request -> request.path()
+                .equals(REPO + "/pulls?head=octocat:shiftlead/issue-42&state=open&per_page=1"));
+        assertThat(posted("/issues/42/comments").body()).contains("Pull request: " + PULL_URL);
+        assertThat(get("/runs/" + second).body())
+                .contains("Succeeded")
+                .contains("Continuing on shiftlead/issue-42.")
+                .contains("Pushing 1 commit(s)")
+                .contains("Updated " + PULL_URL)
+                .contains("href=\"" + PULL_URL + "\"");
+        assertThat(Files.readString(DATA_DIR.resolve("runs/" + second + "/input/prompt.md")))
+                .contains("already holds earlier work").contains("git diff origin/master...HEAD");
+    }
+
+    @Test
+    void aContinuedBranchWhosePullRequestIsGoneGetsANewOne() throws Exception {
+        DOCKER.agent(COMMIT);
+        awaitFinished(startRun(ISSUE_URL));
+        GITHUB.requests().clear();
+        DOCKER.agent("cd \"$REPO\" && echo more > more.txt && git add --all"
+                + " && git -c user.name=Agent -c user.email=agent@example.com -c commit.gpgsign=false commit --quiet -m 'More'");
+
+        long second = startRun(ISSUE_URL);
+        awaitFinished(second);
+
+        assertThat(posted("/pulls").body()).contains("\"head\":\"shiftlead/issue-42\"").contains("\"base\":\"master\"");
+        assertThat(get("/runs/" + second).body()).contains("Opened " + PULL_URL);
+    }
+
+    @Test
+    void aRunThatCommitsNothingOnAContinuedBranchOnlyComments() throws Exception {
+        DOCKER.agent(COMMIT);
+        awaitFinished(startRun(ISSUE_URL));
+        GITHUB.requests().clear();
+        DOCKER.reset();
+        DOCKER.stream("stream-success.jsonl").agent("cd \"$REPO\" && test -f fix.txt");
+
+        long review = startRun(ISSUE_URL);
+        awaitFinished(review);
+
+        assertThat(get("/runs/" + review).body()).contains("Succeeded").contains("Continuing on shiftlead/issue-42.")
+                .doesNotContain("Pushing");
+        assertThat(GITHUB.requests()).noneMatch(request -> request.path().contains("/pulls"));
+        assertThat(posted("/issues/42/comments").body()).doesNotContain("Pull request");
+    }
+
+    @Test
+    void aFailedLookupOfThePullRequestIsReportedWithTheBranchThatWasPushed() throws Exception {
+        DOCKER.agent(COMMIT);
+        awaitFinished(startRun(ISSUE_URL));
+        GITHUB.respond(REPO + "/pulls", 502, Map.of(), "{}");
+        DOCKER.agent("cd \"$REPO\" && echo more > more.txt && git add --all"
+                + " && git -c user.name=Agent -c user.email=agent@example.com -c commit.gpgsign=false commit --quiet -m 'More'");
+
+        long second = startRun(ISSUE_URL);
+        awaitFinished(second);
+
+        assertThat(get("/runs/" + second).body()).contains("Failed")
+                .contains("Pushed shiftlead/issue-42 but could not look for its pull request. Could not reach GitHub.");
+    }
+
+    // --- Jobs: runs without an issue, that raise issues ---
+
+    static final String RAISE_TWO = "printf '# SQL injection in search\\nThe q parameter is concatenated.\\n' > \"$ISSUES/01.md\";"
+            + " printf '# Debug endpoint is public\\nAnyone can call it.\\n' > \"$ISSUES/02.md\"";
+
+    @Test
+    void aJobRunsOnTheReposDefaultBranchAndRaisesWhatItFinds() throws Exception {
+        DOCKER.agent(RAISE_TWO);
+
+        long run = startJob("");
+        awaitFinished(run);
+
+        List<GitHubStub.Request> raised = GITHUB.requests().stream()
+                .filter(request -> request.method().equals("POST") && request.path().equals(REPO + "/issues")).toList();
+        assertThat(raised).hasSize(2);
+        assertThat(raised.get(0).body())
+                .contains("\"title\":\"SQL injection in search\"")
+                .contains("The q parameter is concatenated.")
+                .contains("<!-- shiftlead:run:" + run + " -->")
+                .contains("\"labels\":[\"shiftlead\",\"shiftlead:triage\"]");
+        assertThat(raised.get(1).body()).contains("\"title\":\"Debug endpoint is public\"");
+        assertThat(GITHUB.requests()).noneMatch(request -> request.path().contains("/comments") || request.path().contains("/pulls"));
+
+        assertThat(get("/runs/" + run).body())
+                .contains("Succeeded")
+                .contains("Job on")
+                .contains("octocat/Hello-World@master")
+                .contains("Issues raised")
+                .contains("href=\"" + FILED_URL + "\"")
+                .contains("Raised: " + FILED_URL)
+                .contains("Fixed the Sunday greeting.")
+                .doesNotContain("<dt>Issue</dt>")
+                .doesNotContain("<dt>Comment</dt>");
+        assertThat(get(project).body()).contains("triage on octocat/Hello-World@master");
+    }
+
+    @Test
+    void aJobIsToldWhatItsSkillRaisedBeforeAndGetsNoIssue() throws Exception {
+        GITHUB.respond(REPO + "/issues", 200, Map.of(),
+                "[{\"title\": \"Rotate the session key\", \"state\": \"closed\", \"state_reason\": \"not_planned\"}]");
+
+        long run = startJob("");
+        awaitFinished(run);
+
+        assertThat(GITHUB.requests()).anyMatch(request -> request.path()
+                .equals(REPO + "/issues?labels=shiftlead:triage&state=all&per_page=100"));
+        assertThat(Files.readString(DATA_DIR.resolve("runs/" + run + "/input/prompt.md")))
+                .startsWith("/triage\n")
+                .contains("You were not given an issue")
+                .contains("on branch shiftlead/job-triage-run-" + run + ".")
+                .contains("just started from origin/master")
+                .contains("- Rotate the session key (closed as not planned)")
+                .doesNotContain("BEGIN ISSUE");
+        assertThat(String.join("\n", DOCKER.calls()))
+                .contains(DATA_DIR.resolve("runs/" + run + "/issues") + ":/shiftlead-issues");
+        // The agent is another user inside the container, so the folder must let anyone write.
+        assertThat(Files.getPosixFilePermissions(DATA_DIR.resolve("runs/" + run + "/issues")))
+                .contains(java.nio.file.attribute.PosixFilePermission.OTHERS_WRITE);
+    }
+
+    @Test
+    void aJobWithNothingToSaySendsNothingToGitHub() throws Exception {
+        long run = startJob("");
+        awaitFinished(run);
+
+        assertThat(get("/runs/" + run).body()).contains("Succeeded").doesNotContain("Issues raised");
+        assertNothingSent();
+    }
+
+    @Test
+    void aJobsCommitsBecomeAPullRequestIntoTheBranchItRanOn() throws Exception {
+        DOCKER.agent(COMMIT);
+
+        long run = startJob("master");
+        awaitFinished(run);
+
+        String branch = "shiftlead/job-triage-run-" + run;
+        assertThat(TestGit.git(GIT_REMOTE, "log", "--format=%s", "-1", branch)).isEqualTo("Fix the greeting");
+        assertThat(posted("/pulls").body())
+                .contains("\"title\":\"triage: changes from run " + run + "\"")
+                .contains("\"head\":\"" + branch + "\"")
+                .contains("\"base\":\"master\"")
+                .doesNotContain("Refs #");
+        assertThat(get("/runs/" + run).body()).contains("href=\"" + PULL_URL + "\"");
+        assertThat(GITHUB.requests()).noneMatch(request -> request.path().contains("/pulls?head="));
+    }
+
+    @Test
+    void aJobCanRunOnAnotherBranch() throws Exception {
+        TestGit.git(GIT_REMOTE, "branch", "shiftlead-test/release-1.2", "master");
+        try {
+            long run = startJob(" shiftlead-test/release-1.2 ");
+            awaitFinished(run);
+
+            assertThat(get("/runs/" + run).body()).contains("Succeeded").contains("octocat/Hello-World@shiftlead-test/release-1.2")
+                    .contains("from shiftlead-test/release-1.2.");
+        } finally {
+            TestGit.deleteBranches(GIT_REMOTE, "shiftlead-test");
+        }
+    }
+
+    @Test
+    void aJobOnABranchThatDoesNotExistFails() throws Exception {
+        long run = startJob("no-such-branch");
+        awaitFinished(run);
+
+        assertThat(get("/runs/" + run).body()).contains("Failed").contains("git clone failed");
+    }
+
+    @Test
+    void aBranchNameThatGitWouldReadAsAnOptionIsRejected() {
+        for (String bad : new String[] {"--upload-pack=x", "-b", "a b", "a..b", "x;y", "feature/../main"}) {
+            assertRejected(job(bad), "That does not look like a branch name.");
+        }
+    }
+
+    @Test
+    void aJobNeedsToKnowWhichRepoWhenTheProjectHasSeveral() throws Exception {
+        GITHUB.respond("/repos/octocat/Spoon-Knife", 200, Map.of(), GitHubStub.fixture("repo-found.json")
+                .replace("Hello-World", "Spoon-Knife").replace("1296269", "1300192"));
+        post(project + "/repos", "repo", "octocat/Spoon-Knife");
+        long hello = jdbc.sql("select id from repo where name = 'Hello-World'").query(Long.class).single();
+        DOCKER.calls();
+
+        assertThat(post(project + "/runs", "skill", Long.toString(skill)).body()).contains("Paste an issue URL, or choose a repo to run on.");
+        assertThat(post(project + "/runs", "skill", Long.toString(skill), "repo", "999").statusCode()).isEqualTo(422);
+        HttpResponse<String> started = post(project + "/runs", "skill", Long.toString(skill), "repo", Long.toString(hello));
+        assertThat(started.uri().getPath()).matches("/runs/\\d+");
+        long run = Long.parseLong(started.uri().getPath().substring("/runs/".length()));
+        awaitFinished(run);
+
+        assertThat(get("/runs/" + run).body()).contains("octocat/Hello-World@master");
+        assertThat(get(project).body()).contains(">octocat/Hello-World</option>").contains(">octocat/Spoon-Knife</option>");
+    }
+
+    @Test
+    void aJobCannotStartWhenTheDefaultBranchCannotBeRead() {
+        GITHUB.respond(REPO, 502, Map.of(), "{}");
+
+        HttpResponse<String> rejected = job("");
+
+        assertRejected(rejected, "Could not read octocat/Hello-World. Could not reach GitHub.");
+    }
+
+    @Test
+    void aRejectedJobKeepsTheBranchInTheField() {
+        assertThat(job("a..b").body()).contains("value=\"a..b\"");
+    }
+
+    @Test
+    void aJobFailsWhenWhatWasRaisedBeforeCannotBeRead() throws Exception {
+        GITHUB.respond(REPO + "/issues", 502, Map.of(), "{}");
+
+        long run = startJob("");
+        awaitFinished(run);
+
+        assertThat(get("/runs/" + run).body()).contains("Failed")
+                .contains("Could not read what this skill has raised before. Could not reach GitHub.");
+        assertThat(DOCKER.calls()).isEmpty();
+    }
+
+    @Test
+    void aFailureToRaiseAnIssueFailsTheRunAndNamesIt() throws Exception {
+        DOCKER.agent(RAISE_TWO);
+        GITHUB.respond("POST", REPO + "/issues", 403, Map.of(), "{}");
+
+        long run = startJob("");
+        awaitFinished(run);
+
+        assertThat(get("/runs/" + run).body()).contains("Failed")
+                .contains("Could not raise &quot;SQL injection in search&quot;. GitHub rejected the token");
+    }
+
+    @Test
+    void twoJobsCanRunAtOnce() throws Exception {
+        DOCKER.agent(UNTIL_STOPPED);
+
+        long first = startJob("");
+        long second = startJob("");
+
+        assertThat(second).isNotEqualTo(first);
+        DOCKER.flag("go");
+        awaitFinished(first);
+        awaitFinished(second);
+    }
+
+    @Test
+    void aRunOnAnIssueCanRaiseIssuesTooAndStillComments() throws Exception {
+        DOCKER.agent(RAISE_TWO);
+
+        long run = startRun(ISSUE_URL);
+        awaitFinished(run);
+
+        assertThat(posted("/issues/42/comments").body()).contains("Fixed the Sunday greeting.");
+        assertThat(GITHUB.requests()).filteredOn(request -> request.method().equals("POST") && request.path().equals(REPO + "/issues")).hasSize(2);
+        assertThat(get("/runs/" + run).body()).contains("Issues raised").contains("<dt>Issue</dt>").doesNotContain("Job on");
+    }
+
+    @Test
+    void aFailedRunRaisesNothing() throws Exception {
+        DOCKER.stream("stream-auth-failed.jsonl").agent(RAISE_TWO);
+
+        long run = startJob("");
+        awaitFinished(run);
+
+        assertThat(get("/runs/" + run).body()).contains("Failed");
+        assertNothingSent();
+    }
+
+    @Test
+    void draftsThatAreNotIssuesAreMentionedInTheLog() throws Exception {
+        DOCKER.agent("echo 'no heading here' > \"$ISSUES/notes.md\"");
+
+        long run = startJob("");
+        awaitFinished(run);
+
+        assertThat(get("/runs/" + run).body()).contains("Skipped notes.md");
+        assertNothingSent();
+    }
+
     // --- A repo's own image ---
 
     @Test
@@ -501,7 +805,7 @@ class RunsTest extends AppTestBase {
         post(project + "/repos/" + repo + "/image", "image", "  ");
 
         assertThat(jdbc.sql("select image from repo").query(String.class).optional()).isEmpty();
-        assertThat(get(project).body()).contains("placeholder=\"shiftlead-agent:latest\"");
+        assertThat(get(project).body()).contains("placeholder=\"" + DockerSandbox.DEFAULT_IMAGE + "\"");
     }
 
     @Test
@@ -532,6 +836,16 @@ class RunsTest extends AppTestBase {
 
     private HttpResponse<String> start(String issue) {
         return post(project + "/runs", "issue", issue, "skill", Long.toString(skill));
+    }
+
+    private HttpResponse<String> job(String branch) {
+        return post(project + "/runs", "branch", branch, "skill", Long.toString(skill));
+    }
+
+    private long startJob(String branch) {
+        HttpResponse<String> started = job(branch);
+        assertThat(started.uri().getPath()).as(started.body()).matches("/runs/\\d+");
+        return Long.parseLong(started.uri().getPath().substring("/runs/".length()));
     }
 
     private long startRun(String issue) {

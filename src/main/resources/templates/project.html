@@ -44,8 +44,16 @@
     <h2>Run a skill</h2>
     <p th:if="${skills.isEmpty()}">No skills yet. <a th:href="@{/skills/new}">Create one</a> to run it on an issue.</p>
     <form method="post" th:unless="${skills.isEmpty()}" th:action="@{/projects/{id}/runs(id=${project.id()})}">
-        <label>Issue <input name="issue" required placeholder="GitHub issue URL" autocomplete="off"
+        <label>Issue <input name="issue" placeholder="GitHub issue URL" autocomplete="off"
                             th:value="${typedIssue}"></label>
+        <p class="hint">Leave the issue empty to run the skill as a job on a repo. A job raises issues for what it finds.</p>
+        <label>Repo
+            <select name="repo">
+                <option th:each="repo : ${repos}" th:value="${repo.id()}" th:text="${repo.fullName()}">owner/name</option>
+            </select>
+        </label>
+        <label>Branch <input name="branch" placeholder="default branch" autocomplete="off"
+                             th:value="${typedBranch}"></label>
         <label>Skill
             <select name="skill" required>
                 <option th:each="skill : ${skills}" th:value="${skill.id()}" th:text="${skill.name()}">skill</option>
@@ -60,7 +68,7 @@
     <ul th:unless="${runs.isEmpty()}">
         <li th:each="run : ${runs}">
             <a th:href="@{/runs/{id}(id=${run.id()})}" th:text="'Run ' + ${run.id()}">Run 1</a>
-            <span th:text="${run.skillName()} + ' on ' + ${run.issue()}">skill on owner/name#1</span>
+            <span th:text="${run.skillName()} + ' on ' + ${run.target()}">skill on owner/name#1</span>
             <span class="status" th:classappend="'run-' + ${run.status().stored()}"
                   th:text="${run.status().label()}">Running</span>
             <span class="status" th:text="${run.startedAt()}">started</span>

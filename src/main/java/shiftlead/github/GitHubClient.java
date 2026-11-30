@@ -1,6 +1,7 @@
 package shiftlead.github;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The only way the app talks to GitHub's API, so the personal-token implementation
@@ -20,4 +21,13 @@ public interface GitHubClient {
 
     /** Opens a pull request and answers with its URL. */
     GitHubResult<String> createPullRequest(RepoRef ref, PullRequestDraft draft);
+
+    /** The URL of the open pull request from this branch of the repo, if there is one. */
+    GitHubResult<Optional<String>> findOpenPullRequest(RepoRef ref, String branch);
+
+    /** Opens an issue and answers with its URL. */
+    GitHubResult<String> createIssue(RepoRef ref, IssueDraft draft);
+
+    /** The issues carrying this label, open and closed, newest first. At most a hundred. */
+    GitHubResult<List<FiledIssue>> listFiled(RepoRef ref, String label);
 }

@@ -7,8 +7,11 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -25,7 +28,14 @@ import shiftlead.github.TokenSource;
  */
 public class DockerSandbox {
 
-    public static final String DEFAULT_IMAGE = "shiftlead-agent:latest";
+    /** The name a repo's own image builds on: {@code FROM shiftlead-agent:latest}. */
+    static final String LATEST_IMAGE = "shiftlead-agent:latest";
+
+    /**
+     * The default image, tagged with a hash of the bundled Dockerfile. A Shiftlead with a
+     * changed Dockerfile therefore looks for an image that does not exist yet, and builds it.
+     */
+    public static final String DEFAULT_IMAGE = "shiftlead-agent:" + dockerfileHash();
     static final String NETWORK = "shiftlead-sandbox";
     private static final String BRIDGE = "shiftlead-br0";
     private static final String SUBNET = "192.168.219.0/24";
@@ -51,8 +61,8 @@ public class DockerSandbox {
             + " --disallowed-tools ScheduleWakeup CronCreate CronDelete CronList"
             + " < /shiftlead/prompt.md";
 
-    /** What a container needs: the clone to work in, the prompt, and the skills. */
-    public record Job(long runId, String image, Path repo, Path input, Path skills) {}
+    /** What a container needs: the clone to work in, the prompt, the skills, and somewhere to leave issue drafts. */
+    public record Job(long runId, String image, Path repo, Path input, Path skills, Path issues) {}
 
     public record Limits(Duration total, Duration silence) {}
 
@@ -95,7 +105,7 @@ public class DockerSandbox {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        if (!docker("build", log, "build", "--tag", image, context.toString()).ok()) {
+        if (!docker("build", log, "build", "--tag", image, "--tag", LATEST_IMAGE, context.toString()).ok()) {
             throw new SandboxFailed("Building " + image + " failed.");
         }
     }
@@ -176,6 +186,15 @@ public class DockerSandbox {
         }
     }
 
+    private static String dockerfileHash() {
+        try (InputStream dockerfile = DockerSandbox.class.getResourceAsStream("/agent-image/Dockerfile")) {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(dockerfile.readAllBytes());
+            return HexFormat.of().formatHex(digest, 0, 6);
+        } catch (IOException | NoSuchAlgorithmException e) {
+            throw new IllegalStateException("The bundled Dockerfile could not be read", e);
+        }
+    }
+
     static String containerName(long runId) {
         return "shiftlead-run-" + runId;
     }
@@ -187,6 +206,7 @@ public class DockerSandbox {
                 "--volume", job.repo() + ":/repo",
                 "--volume", job.input() + ":/shiftlead:ro",
                 "--volume", job.skills() + ":/home/agent/.claude/skills:ro",
+                "--volume", job.issues() + ":" + IssueDrafts.CONTAINER_PATH,
                 "--env", "CLAUDE_CODE_OAUTH_TOKEN",
                 "--env", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1",
                 "--env", "BASH_DEFAULT_TIMEOUT_MS=1200000",
