@@ -1,8 +1,8 @@
-# Shiftlead
+# Geschäftsführer
 
 A local web UI and daemon for managing, scheduling and running Claude Code skills against GitHub repos. Inspired by [formann](https://github.com/jervell/formann), but driven from a web UI with schedules and GitHub-triggered runs instead of the console.
 
-"Shiftlead" is the English form of the Norwegian "skiftleder" (shift leader).
+"Geschäftsführer" is the English form of the Norwegian "skiftleder" (shift leader).
 
 - [`docs/brief.md`](docs/brief.md): what we are building, the design decisions, and the build order.
 - [`CLAUDE.md`](CLAUDE.md): stack and conventions for Claude Code sessions in this repo.
@@ -12,26 +12,26 @@ Status: slices 1 to 7 are built: projects, repos, skills, runs, jobs, agents, an
 ## Running
 
 ```bash
-mvn -q -DskipTests package && java -jar target/shiftlead-0.1.0-SNAPSHOT.jar
+mvn -q -DskipTests package && java -jar target/geschaeftsfuehrer-0.1.0-SNAPSHOT.jar
 ```
 
-Then open <http://127.0.0.1:8080>. The front page is the dashboard: what is running, what waits, and what needs you, across every project. State lives in `data/shiftlead.db`. Test with `mvn test`.
+Then open <http://127.0.0.1:8080>. The front page is the dashboard: what is running, what waits, and what needs you, across every project. State lives in `data/geschaeftsfuehrer.db`. Test with `mvn test`.
 
 ## GitHub token
 
-Shiftlead reads a personal access token from the macOS keychain. Store it once; the command prompts for the token, so it never lands in your shell history:
+Geschäftsführer reads a personal access token from the macOS keychain. Store it once; the command prompts for the token, so it never lands in your shell history:
 
 ```bash
-security add-generic-password -U -s shiftlead-github -a "$USER" -w
+security add-generic-password -U -s geschaeftsfuehrer-github -a "$USER" -w
 ```
 
-A fine-grained token with read access to metadata and issues on the repos you add is enough for now. `SHIFTLEAD_GITHUB_TOKEN` in the environment overrides the keychain.
+A fine-grained token with read access to metadata and issues on the repos you add is enough for now. `GESCHAEFTSFUEHRER_GITHUB_TOKEN` in the environment overrides the keychain.
 
 To run skills, the token also needs write access to issues, contents and pull requests on those repos.
 
 ## GitHub App (optional)
 
-To have Shiftlead act as a bot and not as you, give an organisation its own private GitHub App. On a project's Settings tab, under "GitHub identity", press "Create a GitHub App for …". GitHub shows the app filled in; press "Create GitHub App", then install it on the repos Shiftlead should work on. Back on the Settings tab, switch "Act as" to the organisation's GitHub App.
+To have Geschäftsführer act as a bot and not as you, give an organisation its own private GitHub App. On a project's Settings tab, under "GitHub identity", press "Create a GitHub App for …". GitHub shows the app filled in; press "Create GitHub App", then install it on the repos Geschäftsführer should work on. Back on the Settings tab, switch "Act as" to the organisation's GitHub App.
 
 You need to be an owner of the organisation. The app's private key is stored in the macOS keychain. Projects you do not switch keep using your personal token.
 
@@ -44,17 +44,17 @@ claude setup-token
 ```
 
 ```bash
-security add-generic-password -U -s shiftlead-claude -a "$USER" -w
+security add-generic-password -U -s geschaeftsfuehrer-claude -a "$USER" -w
 ```
 
-`SHIFTLEAD_CLAUDE_TOKEN` in the environment overrides the keychain. Every run draws on the same usage window as your own Claude Code sessions.
+`GESCHAEFTSFUEHRER_CLAUDE_TOKEN` in the environment overrides the keychain. Every run draws on the same usage window as your own Claude Code sessions.
 
 ## Running a skill
 
-Runs need Docker. The first run builds the `shiftlead-agent` image, which takes a few minutes.
+Runs need Docker. The first run builds the `geschaeftsfuehrer-agent` image, which takes a few minutes.
 
-- **On an issue:** on a project's Runs tab, paste an issue URL, choose a skill and press "Run now". The run works on the issue's own branch, `shiftlead/issue-<n>`, comments its result on the issue, and opens or updates a pull request if it committed anything. A later run on the same issue continues that branch.
-- **As a job:** leave the issue empty and pick a repo, and optionally a branch. A job has no issue; whatever it finds it raises as new issues, labelled `shiftlead`.
+- **On an issue:** on a project's Runs tab, paste an issue URL, choose a skill and press "Run now". The run works on the issue's own branch, `geschaeftsfuehrer/issue-<n>`, comments its result on the issue, and opens or updates a pull request if it committed anything. A later run on the same issue continues that branch.
+- **As a job:** leave the issue empty and pick a repo, and optionally a branch. A job has no issue; whatever it finds it raises as new issues, labelled `geschaeftsfuehrer`.
 
 Each run keeps its files under `data/runs/<id>/`: the prompt the agent was given, the skill, the clone it worked in, the issue drafts it left, a readable `log.txt` and the raw `events.jsonl`.
 
@@ -65,7 +65,7 @@ An agent is a skill put to work in a project. Open a project and follow "Agents"
 - **On a schedule:** pick a skill, a repo and a cron expression such as `0 6 * * 1` (Mondays at 06:00, this Mac's time). The agent runs as a job and raises issues for what it finds. At most two runs go at once; the rest wait their turn. An agent that fails three times in a row switches itself off and says why.
 - **On issues in a board column:** connect the project's GitHub Projects board on the project's Settings tab first. The agent runs when an issue is moved into its column, and again when someone who can push comments on an issue there, after two quiet minutes. Issues already in the column are left alone unless you press "Run on all". Choose "Don't wait" on an agent whose skill talks with you, such as `grill`: it then answers a comment within about a minute, and its board is checked every 10 seconds. Choose "Remember the conversation" to have each run on an issue carry on where the last one stopped; the run page says whether a run continued a conversation, and "Forget conversations" on the agent makes it start over. A comment that wakes an agent gets 👀 at once, and an agent that has nothing to add answers with a 👍 instead of a comment.
 - **Handing over:** a column agent can have rules such as "if it ends with Status: done, move to In review". The next column's agent then picks the issue up. After six moves by agents with no person involved, the issue stops and waits for you.
-- **Activity:** each project has an Activity page showing what Shiftlead noticed and what it did about it.
+- **Activity:** each project has an Activity page showing what Geschäftsführer noticed and what it did about it.
 
 The token needs **Projects** under Organization permissions: Read-only to watch a board, Read and write to move cards.
 

@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{layout :: head('Activity · ' + ${project.name()} + ' · Shiftlead')}"></head>
+<head th:replace="~{layout :: head('Activity · ' + ${project.name()} + ' · Geschäftsführer')}"></head>
 <body>
 <nav th:replace="~{layout :: nav('projects')}"></nav>
 <main>
     <header th:replace="~{layout :: project(${project}, 'activity')}"></header>
     <h2>Activity</h2>
-    <p class="hint">What Shiftlead noticed on the board and in comments, and what it did about it. Newest first.</p>
+    <p class="hint">What Geschäftsführer noticed on the board and in comments, and what it did about it. Newest first.</p>
     <p class="problem" th:if="${problem}" th:text="${problem}">problem</p>
     <p class="empty" th:if="${events.isEmpty()}">Nothing noticed yet.</p>
     <ul class="list" th:unless="${events.isEmpty()}">

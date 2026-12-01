@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <!-- htmx ignores 4xx answers by default; a rejected form (422) must still show its message. -->
     <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
-    <title th:text="${title}">Shiftlead</title>
+    <title th:text="${title}">Geschäftsführer</title>
     <link rel="stylesheet" th:href="@{/app.css}">
     <script th:src="@{/webjars/htmx.org/dist/htmx.min.js}" defer></script>
     <script th:src="@{/webjars/htmx-ext-sse/dist/sse.min.js}" defer></script>
@@ -13,7 +13,7 @@
 <body>
 <!-- The bar on every page. `at` names the section the page belongs to, which is shown as current. -->
 <nav class="top" th:fragment="nav(at)">
-    <a class="brand" th:href="@{/}">Shiftlead</a>
+    <a class="brand" th:href="@{/}">Geschäftsführer</a>
     <a th:href="@{/}" th:classappend="${at == 'dashboard'} ? 'on'">Dashboard</a>
     <a th:href="@{/projects}" th:classappend="${at == 'projects'} ? 'on'">Projects</a>
     <a th:href="@{/skills}" th:classappend="${at == 'skills'} ? 'on'">Skills</a>

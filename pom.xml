@@ -11,10 +11,10 @@
         <relativePath/>
     </parent>
 
-    <groupId>shiftlead</groupId>
-    <artifactId>shiftlead</artifactId>
+    <groupId>geschaeftsfuehrer</groupId>
+    <artifactId>geschaeftsfuehrer</artifactId>
     <version>0.1.0-SNAPSHOT</version>
-    <name>Shiftlead</name>
+    <name>Geschäftsführer</name>
     <description>Local daemon and web UI that schedules and runs Claude Code skills against GitHub repos</description>
 
     <properties>

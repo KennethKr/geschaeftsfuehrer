@@ -1,9 +1,9 @@
-# The default image for Shiftlead runs: git, Node, the Claude CLI, and the code-quality tools
-# crapper, dryer and mutator. Shiftlead tags each build with a hash of this file, so editing
+# The default image for Geschäftsführer runs: git, Node, the Claude CLI, and the code-quality tools
+# crapper, dryer and mutator. Geschäftsführer tags each build with a hash of this file, so editing
 # it makes the next run build a new image.
 # A repo that needs its own toolchain names an image built on top of this one:
 #
-#   FROM shiftlead-agent:latest
+#   FROM geschaeftsfuehrer-agent:latest
 #   USER root
 #   RUN apt-get update && apt-get install -y --no-install-recommends maven && rm -rf /var/lib/apt/lists/*
 #   USER agent
@@ -31,7 +31,7 @@ RUN python3 -m venv /opt/ub-tools \
         "git+https://github.com/unclebob/mutator@a5a0cb803b66e0cdb8bf471b3b08af701d424a41" \
     && ln -s /opt/ub-tools/bin/crapper /opt/ub-tools/bin/dryer /opt/ub-tools/bin/mutator /usr/local/bin/
 
-# The skills directory must exist and belong to the agent before Shiftlead mounts skills into it;
+# The skills directory must exist and belong to the agent before Geschäftsführer mounts skills into it;
 # otherwise Docker creates ~/.claude as root and the CLI cannot write its own files there.
 RUN useradd --create-home --uid 1000 --shell /bin/bash agent \
     && mkdir -p /repo /home/agent/.claude/skills \

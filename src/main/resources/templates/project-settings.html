@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{layout :: head('Settings · ' + ${project.name()} + ' · Shiftlead')}"></head>
+<head th:replace="~{layout :: head('Settings · ' + ${project.name()} + ' · Geschäftsführer')}"></head>
 <body>
 <nav th:replace="~{layout :: nav('projects')}"></nav>
 <main>
@@ -34,7 +34,7 @@
                     <span class="title" th:text="${owner.name()}">owner</span>
                     <th:block th:if="${owner.app() == null}"><span class="sub">has no GitHub App yet.</span></th:block>
                     <th:block th:if="${owner.app() != null}">
-                        <a th:href="${owner.app().htmlUrl()}" th:text="${owner.app().bot()}">shiftlead-acme[bot]</a>
+                        <a th:href="${owner.app().htmlUrl()}" th:text="${owner.app().bot()}">geschaeftsfuehrer-acme[bot]</a>
                         <span class="badge ok" th:if="${owner.app().installed()}">is installed.</span>
                         <span class="badge bad" th:unless="${owner.app().installed()}">is not installed yet.</span>
                         <span class="sub" th:unless="${owner.app().installed()}">

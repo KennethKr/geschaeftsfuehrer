@@ -1,4 +1,4 @@
-# Shiftlead
+# Geschäftsführer
 
 Local daemon with a web UI that schedules and runs Claude Code skills against GitHub repos. Read `docs/brief.md` before any design or implementation work: it holds the decisions already made and the build order.
 
