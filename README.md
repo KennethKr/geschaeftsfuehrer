@@ -7,7 +7,7 @@ A local web UI and daemon for managing, scheduling and running Claude Code skill
 - [`docs/brief.md`](docs/brief.md): what we are building, the design decisions, and the build order.
 - [`CLAUDE.md`](CLAUDE.md): stack and conventions for Claude Code sessions in this repo.
 
-Status: slices 1 to 7 are built: projects, repos, skills, runs, jobs, agents, and the board watcher that makes column agents react by themselves.
+Status: slices 1 to 7 are built: projects, repos, skills, runs, jobs, agents, and the board watcher that makes column agents react by themselves. Agents work in any language a Docker image exists for: see [a base image per repo](#any-language-a-base-image-per-repo).
 
 ![A project's board, with the agent on each column and the issue one of them is working on](docs/img/board.png)
 
@@ -62,12 +62,34 @@ security add-generic-password -U -s geschaeftsfuehrer-claude -a "$USER" -w
 
 Runs need Docker. The first run builds the `geschaeftsfuehrer-agent` image, which takes a few minutes.
 
-Out of the box an agent can build and test JavaScript, TypeScript and Python. For anything else, give the repo a **base image** on the project's Settings tab: any Debian or Ubuntu based image with the repo's toolchain, such as `maven:3-eclipse-temurin-21`, `golang:1` or `mcr.microsoft.com/dotnet/sdk:10.0`. Geschäftsführer adds the agent's own tools on top the first time a run needs it, and suggests an image from the repo's files when you add the repo. Alpine images do not work. The image runs with your Claude login and the repo's code inside it, so name images you trust.
 
 - **On an issue:** on a project's Runs tab, paste an issue URL, choose a skill and press "Run now". The run works on the issue's own branch, `geschaeftsfuehrer/issue-<n>`, comments its result on the issue, and opens or updates a pull request if it committed anything. A later run on the same issue continues that branch.
 - **As a job:** leave the issue empty and pick a repo, and optionally a branch. A job has no issue; whatever it finds it raises as new issues, labelled `geschaeftsfuehrer`.
 
 Each run keeps its files under `data/runs/<id>/`: the prompt the agent was given, the skill, the clone it worked in, the issue drafts it left, a readable `log.txt` and the raw `events.jsonl`.
+
+## Any language: a base image per repo
+
+Runs happen in a container. Out of the box it can build and test JavaScript, TypeScript and Python. For anything else, give the repo a **base image** on the project's Settings tab: an image that has what the repo needs to build and test.
+
+| The repo is | A base image that works |
+|---|---|
+| Node, React, TypeScript | none needed: the default is `node:22-bookworm-slim` |
+| Java with Maven | `maven:3-eclipse-temurin-21` |
+| Java or Kotlin with Gradle | `gradle:jdk21` |
+| Go | `golang:1` |
+| .NET | `mcr.microsoft.com/dotnet/sdk:10.0` |
+| Rust | `rust:1` |
+| Python | `python:3` |
+| Flutter | `ghcr.io/cirruslabs/flutter:stable` |
+| Android | `ghcr.io/cirruslabs/android-sdk:36` |
+
+Any other image works too, as long as it is Debian or Ubuntu based. Alpine images do not.
+
+- **You only name the base.** Geschäftsführer adds the agent's own tools on top the first time a run needs the image: the Claude CLI, git, and `crapper`, `dryer` and `mutator`. That first run takes a few minutes; after that it is instant.
+- **It suggests one.** When you add a repo, Geschäftsführer looks at its files and proposes a base image, such as the Maven one for a repo with a `pom.xml`. "Suggest" looks again; "Use it" takes the suggestion.
+- **"Rebuild"** builds the image again on the base as it is now, for when a tag such as `maven:3` has moved on.
+- **Name images you trust.** The image runs with your Claude login and the repo's code inside it.
 
 ## Agents
 
