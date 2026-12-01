@@ -84,7 +84,7 @@ Runs happen in a container. Out of the box it can build and test JavaScript, Typ
 | Flutter | `ghcr.io/cirruslabs/flutter:stable` |
 | Android | `ghcr.io/cirruslabs/android-sdk:36` |
 
-Any other image works too, as long as it is Debian or Ubuntu based. Alpine images do not.
+Any other image works too, as long as it is Debian or Ubuntu based. Alpine images do not. Images with a large SDK inside, such as Flutter's, come out several gigabytes bigger than their base, because the SDK's folder has to be handed to the agent.
 
 - **You only name the base.** Geschäftsführer adds the agent's own tools on top the first time a run needs the image: the Claude CLI, git, and `crapper`, `dryer` and `mutator`. That first run takes a few minutes; after that it is instant.
 - **It suggests one.** When you add a repo, Geschäftsführer looks at its files and proposes a base image, such as the Maven one for a repo with a `pom.xml`. "Suggest" looks again; "Use it" takes the suggestion.

@@ -55,6 +55,14 @@ RUN if getent passwd 1000 >/dev/null; then \
     && mkdir -p /repo /home/agent/.claude/skills \
     && chown -R 1000 /repo /home/agent
 
+# Some toolchains write into their own folders as they work: Flutter keeps a cache inside its SDK,
+# Gradle installs missing parts into the Android SDK, Cargo keeps its registry in its home. Where
+# the base image names such a folder, it becomes the agent's. That copies the folder into this
+# layer, so an image with a large SDK grows by about the SDK's size.
+RUN for home in "$FLUTTER_ROOT" "$FLUTTER_HOME" "$ANDROID_HOME" "$ANDROID_SDK_ROOT" "$CARGO_HOME" "$RUSTUP_HOME"; do \
+        if [ -n "$home" ] && [ -d "$home" ] && [ "$(stat -c %u "$home")" != 1000 ]; then chown -R 1000 "$home"; fi; \
+    done
+
 USER 1000
 ENV HOME=/home/agent USER=agent
 WORKDIR /repo

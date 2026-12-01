@@ -246,7 +246,10 @@ class DockerSandboxTest {
                 .contains("ARG BASE=" + DockerSandbox.DEFAULT_BASE + "\nFROM ${BASE}")
                 .contains("@anthropic-ai/claude-code@").contains("USER 1000").contains("/home/agent/.claude/skills")
                 .contains("unclebob/crapper@").contains("unclebob/dryer@").contains("unclebob/mutator@")
-                .contains("needs a Debian or Ubuntu based image");
+                .contains("needs a Debian or Ubuntu based image")
+                // toolchains that write into their own folders must find them writable as the agent
+                .contains("\"$FLUTTER_ROOT\"").contains("\"$ANDROID_HOME\"").contains("\"$CARGO_HOME\"")
+                .contains("chown -R 1000 \"$home\"");
         assertThat(printed).containsExactly("Building the agent's image on " + DockerSandbox.DEFAULT_BASE
                 + " (first run on this base only)…", "Step 1/1 : FROM fake");
     }
