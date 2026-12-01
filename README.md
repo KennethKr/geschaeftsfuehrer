@@ -2,12 +2,21 @@
 
 A local web UI and daemon for managing, scheduling and running Claude Code skills against GitHub repos. Inspired by [formann](https://github.com/jervell/formann), but driven from a web UI with schedules and GitHub-triggered runs instead of the console.
 
-"Geschäftsführer" is the English form of the Norwegian "skiftleder" (shift leader).
+"Geschäftsführer" is German for managing director: the one who hands out the work and sees that it gets done. Where umlauts cannot go, it is spelled `geschaeftsfuehrer`.
 
 - [`docs/brief.md`](docs/brief.md): what we are building, the design decisions, and the build order.
 - [`CLAUDE.md`](CLAUDE.md): stack and conventions for Claude Code sessions in this repo.
 
 Status: slices 1 to 7 are built: projects, repos, skills, runs, jobs, agents, and the board watcher that makes column agents react by themselves.
+
+![A project's board, with the agent on each column and the issue one of them is working on](docs/img/board.png)
+
+| | |
+|---|---|
+| ![The dashboard: what is running, waiting and done across every project](docs/img/dashboard.png) | ![One run: what it worked on, what it concluded, and its log](docs/img/run.png) |
+| The dashboard, across every project | One run, from issue to pull request |
+
+The screenshots show made-up data.
 
 ## Running
 
@@ -52,6 +61,8 @@ security add-generic-password -U -s geschaeftsfuehrer-claude -a "$USER" -w
 ## Running a skill
 
 Runs need Docker. The first run builds the `geschaeftsfuehrer-agent` image, which takes a few minutes.
+
+Out of the box an agent can build and test JavaScript, TypeScript and Python. For anything else, give the repo a **base image** on the project's Settings tab: any Debian or Ubuntu based image with the repo's toolchain, such as `maven:3-eclipse-temurin-21`, `golang:1` or `mcr.microsoft.com/dotnet/sdk:10.0`. Geschäftsführer adds the agent's own tools on top the first time a run needs it, and suggests an image from the repo's files when you add the repo. Alpine images do not work. The image runs with your Claude login and the repo's code inside it, so name images you trust.
 
 - **On an issue:** on a project's Runs tab, paste an issue URL, choose a skill and press "Run now". The run works on the issue's own branch, `geschaeftsfuehrer/issue-<n>`, comments its result on the issue, and opens or updates a pull request if it committed anything. A later run on the same issue continues that branch.
 - **As a job:** leave the issue empty and pick a repo, and optionally a branch. A job has no issue; whatever it finds it raises as new issues, labelled `geschaeftsfuehrer`.
