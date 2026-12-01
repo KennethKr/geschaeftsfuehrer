@@ -70,11 +70,12 @@ public class RunService {
     /**
      * What a run on an issue starts from.
      *
+     * @param image         the container image the agent runs in
      * @param fresh        the prompt for an agent that knows nothing yet
      * @param conversation  the conversation this run takes part in, or null for an agent that does not remember
      * @param latestComment the newest comment on the issue that is not Geschäftsführer's own; 0 when there is none
      */
-    private record Prepared(Checkout checkout, String fresh, Talk conversation, long latestComment) {}
+    private record Prepared(Checkout checkout, String image, String fresh, Talk conversation, long latestComment) {}
 
     /**
      * A remembering agent's conversation on the issue, as this run found it.
@@ -187,19 +188,19 @@ public class RunService {
             throws RunFailed, SandboxFailed, InterruptedException {
         Talk talk = prepared.conversation();
         if (talk == null) {
-            return attempt(runId, request, prepared.checkout(), null);
+            return attempt(runId, request, prepared, null);
         }
         store.memory(runId, talk.resume() == null
                 ? "Started a new conversation."
                 : "Continued the conversation from run " + talk.session().lastRunId() + ".");
-        Attempt attempt = attempt(runId, request, prepared.checkout(), talk);
+        Attempt attempt = attempt(runId, request, prepared, talk);
         if (talk.resume() != null && attempt.verdict().status() == RunStatus.FAILED && !attempt.worked()) {
             log.append(runId, "The earlier conversation could not be continued. Starting a new one.");
             sessions.forget(talk.session().id());
             talk = open(request, talk.readTo(), talk.issueText());
             write(runId, prepared.fresh());
             store.memory(runId, "Started a new conversation: the earlier one could not be continued.");
-            attempt = attempt(runId, request, prepared.checkout(), talk);
+            attempt = attempt(runId, request, prepared, talk);
         }
         if (attempt.session() != null) {
             sessions.keep(talk.session().id(), attempt.session(), talk.readTo(), talk.issueText(), runId);
@@ -210,12 +211,12 @@ public class RunService {
     }
 
     /** One go of the agent in its sandbox. */
-    private Attempt attempt(long runId, RunRequest request, Checkout checkout, Talk talk)
+    private Attempt attempt(long runId, RunRequest request, Prepared prepared, Talk talk)
             throws SandboxFailed, InterruptedException {
         AtomicReference<AgentEvent.Outcome> outcome = new AtomicReference<>();
         AtomicReference<String> session = new AtomicReference<>();
         AtomicBoolean worked = new AtomicBoolean();
-        Exit exit = sandbox.run(job(runId, request, checkout, talk), line -> {
+        Exit exit = sandbox.run(job(runId, request, prepared.image(), prepared.checkout(), talk), line -> {
             log.raw(runId, line);
             AgentEvent event = AgentEvents.read(line);
             event.lines().forEach(entry -> log.append(runId, entry));
@@ -339,10 +340,10 @@ public class RunService {
             throw new RunFailed("Could not write the run's input: " + e.getMessage());
         }
 
-        sandbox.ensureImage(request.image(), entry -> log.append(runId, entry));
+        String image = sandbox.ensureImage(request.baseImage(), entry -> log.append(runId, entry));
         sandbox.ensureNetwork(entry -> log.append(runId, entry));
-        log.append(runId, "Starting the agent in " + request.image() + "…");
-        return new Prepared(checkout, fresh, talk, latestComment);
+        log.append(runId, "Starting the agent in " + image + "…");
+        return new Prepared(checkout, image, fresh, talk, latestComment);
     }
 
     private Checkout checkOut(long runId, RunRequest request, String baseBranch, String branch) throws GitFailed {
@@ -359,9 +360,9 @@ public class RunService {
         return new Workspace(checkout.branch(), checkout.baseBranch(), checkout.continued());
     }
 
-    private Job job(long runId, RunRequest request, Checkout checkout, Talk talk) {
+    private Job job(long runId, RunRequest request, String image, Checkout checkout, Talk talk) {
         Path directory = log.directory(runId);
-        return new Job(runId, request.image(), checkout.repo(), directory.resolve("input"),
+        return new Job(runId, image, checkout.repo(), directory.resolve("input"),
                 directory.resolve("skills"), directory.resolve("issues"), request.model(),
                 request.access().authorName(), request.access().authorEmail(),
                 talk == null ? null : new DockerSandbox.Conversation(talk.directory(), talk.resume()));

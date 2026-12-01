@@ -75,7 +75,7 @@ public class RunController {
                     ? RunTargets.onRepo(github, repoId, branch, repos)
                     : RunTargets.onIssue(github, issue, repos);
             Run run = service.start(new RunRequest(projectId, where.repo().id(), where.repo().ref(),
-                    where.repo().imageOrDefault(), RunTargets.modelFor(runsOn, skill.model()), where.target(),
+                    where.repo().baseImage(), RunTargets.modelFor(runsOn, skill.model()), where.target(),
                     skill.name(), skill.description(), skill.instructions(), "manual", RunRequest.Starter.NONE,
                     identity.accessFor(project, where.repo().owner())));
             return "redirect:/runs/" + run.id();

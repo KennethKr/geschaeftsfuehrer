@@ -28,14 +28,11 @@ import geschaeftsfuehrer.secrets.TokenSource;
  */
 public class DockerSandbox {
 
-    /** The name a repo's own image builds on: {@code FROM geschaeftsfuehrer-agent:latest}. */
-    static final String LATEST_IMAGE = "geschaeftsfuehrer-agent:latest";
+    /** What a repo's runs are built on when the repo names nothing: Node, for JavaScript and TypeScript. */
+    public static final String DEFAULT_BASE = "node:22-bookworm-slim";
 
-    /**
-     * The default image, tagged with a hash of the bundled Dockerfile. A Geschäftsführer with a
-     * changed Dockerfile therefore looks for an image that does not exist yet, and builds it.
-     */
-    public static final String DEFAULT_IMAGE = "geschaeftsfuehrer-agent:" + dockerfileHash();
+    /** The image for repos that name no base image. */
+    public static final String DEFAULT_IMAGE = image(null);
     static final String NETWORK = "geschaeftsfuehrer-sandbox";
     private static final String BRIDGE = "geschaeftsfuehrer-br0";
     private static final String SUBNET = "192.168.219.0/24";
@@ -101,15 +98,30 @@ public class DockerSandbox {
         this.limits = limits;
     }
 
-    /** Makes sure the image exists, building the default one from the bundled Dockerfile if needed. */
-    public void ensureImage(String image, Consumer<String> log) throws SandboxFailed {
+    /**
+     * The image a run uses: the agent's own tools on top of a base image. It is named after a
+     * hash of the bundled recipe and the base's name, so a change to either is an image that
+     * does not exist yet, and gets built.
+     *
+     * @param base the repo's base image, or null for the default
+     */
+    public static String image(String base) {
+        return "geschaeftsfuehrer-agent:" + hash(dockerfile() + "\n" + (base == null ? DEFAULT_BASE : base));
+    }
+
+    /**
+     * Makes sure the image for a base exists, building it from the bundled recipe if needed.
+     * Answers the image to run.
+     *
+     * @param base the repo's base image, or null for the default
+     */
+    public String ensureImage(String base, Consumer<String> log) throws SandboxFailed {
+        String image = image(base);
         if (docker("inspect image", line -> { }, "image", "inspect", image).ok()) {
-            return;
+            return image;
         }
-        if (!DEFAULT_IMAGE.equals(image)) {
-            throw new SandboxFailed("Image " + image + " was not found. Build it before running.");
-        }
-        log.accept("Building " + image + " (first run only)…");
+        String on = base == null ? DEFAULT_BASE : base;
+        log.accept("Building the agent's image on " + on + " (first run on this base only)…");
         Path context = dataDir.resolve("agent-image");
         try (InputStream dockerfile = DockerSandbox.class.getResourceAsStream("/agent-image/Dockerfile")) {
             Files.createDirectories(context);
@@ -117,8 +129,21 @@ public class DockerSandbox {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        if (!docker("build", log, "build", "--tag", image, "--tag", LATEST_IMAGE, context.toString()).ok()) {
-            throw new SandboxFailed("Building " + image + " failed.");
+        // --pull, so a rebuilt image gets the base as it is now and not as this machine last saw it.
+        if (!docker("build", log, "build", "--pull", "--build-arg", "BASE=" + on, "--tag", image,
+                context.toString()).ok()) {
+            throw new SandboxFailed("Building the agent's image on " + on + " failed."
+                    + " A base image must exist and be Debian or Ubuntu based.");
+        }
+        return image;
+    }
+
+    /** Removes the image built on a base, so the next run builds it again on the base as it is by then. */
+    public void forgetImage(String base) {
+        try {
+            docker("remove image", line -> { }, "image", "rm", image(base));
+        } catch (SandboxFailed e) {
+            // No docker to ask means no image to remove.
         }
     }
 
@@ -198,12 +223,21 @@ public class DockerSandbox {
         }
     }
 
-    private static String dockerfileHash() {
+    private static String dockerfile() {
         try (InputStream dockerfile = DockerSandbox.class.getResourceAsStream("/agent-image/Dockerfile")) {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(dockerfile.readAllBytes());
-            return HexFormat.of().formatHex(digest, 0, 6);
-        } catch (IOException | NoSuchAlgorithmException e) {
+            return new String(dockerfile.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IOException e) {
             throw new IllegalStateException("The bundled Dockerfile could not be read", e);
+        }
+    }
+
+    private static String hash(String text) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest, 0, 6);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("This Java has no SHA-256", e);
         }
     }
 

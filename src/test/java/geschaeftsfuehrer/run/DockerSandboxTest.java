@@ -174,7 +174,7 @@ class DockerSandboxTest {
 
         assertThatThrownBy(() -> noDocker.run(job, printed::add, () -> false))
                 .isInstanceOf(SandboxFailed.class).hasMessageContaining("Docker could not be started");
-        assertThatThrownBy(() -> noDocker.ensureImage(DockerSandbox.DEFAULT_IMAGE, printed::add))
+        assertThatThrownBy(() -> noDocker.ensureImage(null, printed::add))
                 .isInstanceOf(SandboxFailed.class).hasMessageContaining("Docker could not be started");
     }
 
@@ -226,47 +226,64 @@ class DockerSandboxTest {
 
     @Test
     void anImageThatExistsIsNotRebuilt() throws Exception {
-        sandbox(GENEROUS).ensureImage(DockerSandbox.DEFAULT_IMAGE, printed::add);
+        assertThat(sandbox(GENEROUS).ensureImage(null, printed::add)).isEqualTo(DockerSandbox.DEFAULT_IMAGE);
 
         assertThat(docker.calls()).containsExactly("image inspect " + DockerSandbox.DEFAULT_IMAGE);
         assertThat(printed).isEmpty();
     }
 
     @Test
-    void theDefaultImageIsBuiltFromTheBundledDockerfileWhenMissing() throws Exception {
+    void theAgentsToolsAreBuiltOnTheDefaultBaseWhenARepoNamesNone() throws Exception {
         docker.flag("image-missing");
 
-        sandbox(GENEROUS).ensureImage(DockerSandbox.DEFAULT_IMAGE, printed::add);
+        sandbox(GENEROUS).ensureImage(null, printed::add);
 
         Path context = temp.resolve("data/agent-image");
         assertThat(docker.calls()).containsExactly("image inspect " + DockerSandbox.DEFAULT_IMAGE,
-                "build --tag " + DockerSandbox.DEFAULT_IMAGE + " --tag geschaeftsfuehrer-agent:latest " + context);
+                "build --pull --build-arg BASE=" + DockerSandbox.DEFAULT_BASE + " --tag " + DockerSandbox.DEFAULT_IMAGE
+                        + " " + context);
         assertThat(Files.readString(context.resolve("Dockerfile")))
-                .contains("@anthropic-ai/claude-code@").contains("USER agent").contains("/home/agent/.claude/skills")
-                .contains("unclebob/crapper@").contains("unclebob/dryer@").contains("unclebob/mutator@");
-        assertThat(printed).containsExactly("Building " + DockerSandbox.DEFAULT_IMAGE + " (first run only)…", "Step 1/1 : FROM fake");
+                .contains("ARG BASE=" + DockerSandbox.DEFAULT_BASE + "\nFROM ${BASE}")
+                .contains("@anthropic-ai/claude-code@").contains("USER 1000").contains("/home/agent/.claude/skills")
+                .contains("unclebob/crapper@").contains("unclebob/dryer@").contains("unclebob/mutator@")
+                .contains("needs a Debian or Ubuntu based image");
+        assertThat(printed).containsExactly("Building the agent's image on " + DockerSandbox.DEFAULT_BASE
+                + " (first run on this base only)…", "Step 1/1 : FROM fake");
     }
 
     @Test
-    void aFailedBuildStopsTheRun() {
-        docker.flag("image-missing").flag("build-fails");
-
-        assertThatThrownBy(() -> sandbox(GENEROUS).ensureImage(DockerSandbox.DEFAULT_IMAGE, printed::add))
-                .isInstanceOf(SandboxFailed.class).hasMessage("Building " + DockerSandbox.DEFAULT_IMAGE + " failed.");
-    }
-
-    @Test
-    void aReposOwnImageIsNeverBuiltByGeschaeftsfuehrer() {
+    void theAgentsToolsAreBuiltOnTheBaseImageARepoNames() throws Exception {
         docker.flag("image-missing");
 
-        assertThatThrownBy(() -> sandbox(GENEROUS).ensureImage("webshop-agent:latest", printed::add))
-                .isInstanceOf(SandboxFailed.class).hasMessageContaining("webshop-agent:latest was not found");
-        assertThat(docker.calls()).containsExactly("image inspect webshop-agent:latest");
+        String image = sandbox(GENEROUS).ensureImage("maven:3-eclipse-temurin-21", printed::add);
+
+        assertThat(image).isEqualTo(DockerSandbox.image("maven:3-eclipse-temurin-21")).isNotEqualTo(DockerSandbox.DEFAULT_IMAGE);
+        assertThat(docker.calls()).containsExactly("image inspect " + image,
+                "build --pull --build-arg BASE=maven:3-eclipse-temurin-21 --tag " + image + " " + temp.resolve("data/agent-image"));
     }
 
     @Test
-    void theDefaultImageIsNamedAfterItsDockerfileSoAChangedOneIsRebuilt() {
-        assertThat(DockerSandbox.DEFAULT_IMAGE).matches("geschaeftsfuehrer-agent:[0-9a-f]{12}");
+    void aFailedBuildStopsTheRunAndSaysWhatABaseImageMustBe() {
+        docker.flag("image-missing").flag("build-fails");
+
+        assertThatThrownBy(() -> sandbox(GENEROUS).ensureImage("golang:1-alpine", printed::add))
+                .isInstanceOf(SandboxFailed.class).hasMessage("Building the agent's image on golang:1-alpine failed."
+                        + " A base image must exist and be Debian or Ubuntu based.");
+    }
+
+    @Test
+    void anImageIsNamedAfterTheRecipeAndItsBaseSoAChangeToEitherIsBuiltAfresh() {
+        assertThat(DockerSandbox.DEFAULT_IMAGE).matches("geschaeftsfuehrer-agent:[0-9a-f]{12}")
+                .isEqualTo(DockerSandbox.image(null)).isEqualTo(DockerSandbox.image(DockerSandbox.DEFAULT_BASE));
+        assertThat(DockerSandbox.image("golang:1")).matches("geschaeftsfuehrer-agent:[0-9a-f]{12}")
+                .isEqualTo(DockerSandbox.image("golang:1")).isNotEqualTo(DockerSandbox.image("golang:1.27"));
+    }
+
+    @Test
+    void forgettingAnImageRemovesItSoTheNextRunBuildsItOnAFreshBase() {
+        sandbox(GENEROUS).forgetImage("golang:1");
+
+        assertThat(docker.calls()).containsExactly("image rm " + DockerSandbox.image("golang:1"));
     }
 
     // --- Network ---

@@ -1,45 +1,65 @@
-# The default image for Geschäftsführer runs: git, Node, the Claude CLI, and the code-quality tools
-# crapper, dryer and mutator. Geschäftsführer tags each build with a hash of this file, so editing
-# it makes the next run build a new image.
-# A repo that needs its own toolchain names an image built on top of this one:
-#
-#   FROM geschaeftsfuehrer-agent:latest
-#   USER root
-#   RUN apt-get update && apt-get install -y --no-install-recommends maven && rm -rf /var/lib/apt/lists/*
-#   USER agent
-FROM debian:bookworm-slim
+# The layer Geschäftsführer puts on top of a repo's base image: the Claude CLI with a Node of its
+# own, git and a few command-line tools, the code-quality tools crapper, dryer and mutator, and
+# the user the agent runs as. The base image brings the repo's toolchain; nothing here replaces it.
+# Geschäftsführer tags each build with a hash of this file and the base image's name, so editing
+# this file, or choosing another base, makes the next run build a new image.
+ARG BASE=node:22-bookworm-slim
+FROM ${BASE}
 
-ENV TERM=dumb LANG=C.UTF-8 LC_ALL=C.UTF-8
+# Some images end as another user; this layer needs root, and hands over to the agent at the end.
+USER root
+ENV TERM=dumb LANG=C.UTF-8 LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+
+RUN command -v apt-get >/dev/null \
+    || { echo "This base image has no apt-get. Geschäftsführer needs a Debian or Ubuntu based image." >&2; exit 1; }
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl git jq ripgrep python3 python3-venv \
-    && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
-    && apt-get install -y --no-install-recommends nodejs \
+    && apt-get install -y --no-install-recommends ca-certificates curl git jq ripgrep python3 python3-venv xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
+# A Node only the Claude CLI uses, out of the way of whichever Node the repo itself needs.
 # Pinned, so runs do not change behaviour when a new release lands. Bump deliberately.
+ARG NODE_VERSION=22.23.5
 ARG CLAUDE_CODE_VERSION=2.1.332
-RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
+RUN arch="$(dpkg --print-architecture)" && case "$arch" in amd64) arch=x64 ;; esac \
+    && mkdir -p /opt/geschaeftsfuehrer/node \
+    && curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${arch}.tar.xz" \
+        | tar -xJ --strip-components=1 -C /opt/geschaeftsfuehrer/node \
+    && PATH="/opt/geschaeftsfuehrer/node/bin:$PATH" npm install -g --prefix /opt/geschaeftsfuehrer/node \
+        @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
+    && printf '%s\n' '#!/bin/sh' \
+        'cli="$(readlink -f /opt/geschaeftsfuehrer/node/bin/claude)"' \
+        'if head -c 2 "$cli" | grep -q "#!"; then exec /opt/geschaeftsfuehrer/node/bin/node "$cli" "$@"; fi' \
+        'exec "$cli" "$@"' > /usr/local/bin/claude \
+    && chmod +x /usr/local/bin/claude
 
 # crapper (risky functions), dryer (duplication) and mutator (mutation testing), pinned to
-# exact commits. They need the project's own toolchain to measure coverage and run tests,
-# which a repo's own image adds.
-RUN python3 -m venv /opt/ub-tools \
-    && /opt/ub-tools/bin/pip install --no-cache-dir \
+# exact commits. They use the repo's own toolchain to measure coverage and run tests.
+RUN python3 -m venv /opt/geschaeftsfuehrer/ub-tools \
+    && /opt/geschaeftsfuehrer/ub-tools/bin/pip install --no-cache-dir \
         "git+https://github.com/unclebob/crapper@6fd92c4c9bcc56efb64a2f8743d5a2993bcfd42d" \
         "git+https://github.com/unclebob/dryer@66ff6d21a42c04afcad89c78a80066176d1294b0" \
         "git+https://github.com/unclebob/mutator@a5a0cb803b66e0cdb8bf471b3b08af701d424a41" \
-    && ln -s /opt/ub-tools/bin/crapper /opt/ub-tools/bin/dryer /opt/ub-tools/bin/mutator /usr/local/bin/
+    && ln -sf /opt/geschaeftsfuehrer/ub-tools/bin/crapper /opt/geschaeftsfuehrer/ub-tools/bin/dryer \
+        /opt/geschaeftsfuehrer/ub-tools/bin/mutator /usr/local/bin/
 
-# The skills directory must exist and belong to the agent before Geschäftsführer mounts skills into it;
-# otherwise Docker creates ~/.claude as root and the CLI cannot write its own files there.
-RUN useradd --create-home --uid 1000 --shell /bin/bash agent \
+# The agent is user 1000. Many images already have one with that number: it becomes the agent.
+# The skills directory must exist and belong to the agent before Geschäftsführer mounts skills
+# into it; otherwise Docker creates ~/.claude as root and the CLI cannot write its own files there.
+RUN if getent passwd 1000 >/dev/null; then \
+        was="$(getent passwd 1000 | cut -d: -f1)"; \
+        [ "$was" = agent ] || usermod --login agent --home /home/agent --move-home "$was"; \
+    else \
+        useradd --create-home --uid 1000 --shell /bin/bash agent; \
+    fi \
     && mkdir -p /repo /home/agent/.claude/skills \
-    && chown -R agent:agent /repo /home/agent
+    && chown -R 1000 /repo /home/agent
 
-USER agent
+USER 1000
+ENV HOME=/home/agent USER=agent
 WORKDIR /repo
 RUN git config --global --add safe.directory /repo
 
 # No core dumps into the mounted clone.
 ENTRYPOINT ["/bin/sh", "-c", "ulimit -c 0; exec \"$@\"", "--"]
+CMD []

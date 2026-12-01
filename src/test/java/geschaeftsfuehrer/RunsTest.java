@@ -812,43 +812,49 @@ class RunsTest extends AppTestBase {
         assertThat(rejected.body()).contains("value=\"$(whoami)\"");
     }
 
-    // --- A repo's own image ---
+    // --- A repo's base image ---
 
     @Test
-    void aRepoCanNameItsOwnImageForItsRuns() throws Exception {
+    void aRepoCanNameABaseImageAndTheAgentsToolsAreBuiltOnTopOfIt() throws Exception {
         long repo = jdbc.sql("select id from repo").query(Long.class).single();
+        DOCKER.flag("image-missing");
 
-        HttpResponse<String> set = post(project + "/repos/" + repo + "/image", "image", " webshop-agent:1.2 ");
+        HttpResponse<String> set = post(project + "/repos/" + repo + "/image", "image", " maven:3-eclipse-temurin-21 ");
         long run = startRun(ISSUE_URL);
         awaitFinished(run);
 
+        String image = DockerSandbox.image("maven:3-eclipse-temurin-21");
         assertThat(set.statusCode()).isEqualTo(200);
-        assertThat(get(project + "/settings").body()).contains("value=\"webshop-agent:1.2\"");
-        assertThat(DOCKER.calls()).contains("image inspect webshop-agent:1.2")
-                .anyMatch(call -> call.contains("webshop-agent:1.2 sh -c"));
+        assertThat(get(project + "/settings").body()).contains("value=\"maven:3-eclipse-temurin-21\"");
+        assertThat(DOCKER.calls()).contains("image inspect " + image)
+                .anyMatch(call -> call.startsWith("build --pull --build-arg BASE=maven:3-eclipse-temurin-21 --tag " + image + " "))
+                .anyMatch(call -> call.contains(image + " sh -c"));
+        assertThat(get("/runs/" + run).body()).contains("Succeeded")
+                .contains("Building the agent&#39;s image on maven:3-eclipse-temurin-21");
     }
 
     @Test
-    void aReposOwnImageMustExist() throws Exception {
+    void aBaseImageThatCannotBeBuiltOnFailsTheRunAndSaysWhy() throws Exception {
         long repo = jdbc.sql("select id from repo").query(Long.class).single();
-        post(project + "/repos/" + repo + "/image", "image", "webshop-agent:1.2");
-        DOCKER.flag("image-missing");
+        post(project + "/repos/" + repo + "/image", "image", "golang:1-alpine");
+        DOCKER.flag("image-missing").flag("build-fails");
 
         long run = startRun(ISSUE_URL);
         awaitFinished(run);
 
-        assertThat(get("/runs/" + run).body()).contains("Failed").contains("webshop-agent:1.2 was not found");
+        assertThat(get("/runs/" + run).body()).contains("Failed").contains("on golang:1-alpine failed")
+                .contains("must exist and be Debian or Ubuntu based");
     }
 
     @Test
     void aBlankImageGoesBackToTheDefault() {
         long repo = jdbc.sql("select id from repo").query(Long.class).single();
-        post(project + "/repos/" + repo + "/image", "image", "webshop-agent:1.2");
+        post(project + "/repos/" + repo + "/image", "image", "golang:1");
 
         post(project + "/repos/" + repo + "/image", "image", "  ");
 
-        assertThat(jdbc.sql("select image from repo").query(String.class).optional()).isEmpty();
-        assertThat(get(project + "/settings").body()).contains("placeholder=\"" + DockerSandbox.DEFAULT_IMAGE + "\"");
+        assertThat(jdbc.sql("select base_image from repo").query(String.class).optional()).isEmpty();
+        assertThat(get(project + "/settings").body()).contains("placeholder=\"" + DockerSandbox.DEFAULT_BASE + "\"");
     }
 
     @Test
@@ -861,18 +867,79 @@ class RunsTest extends AppTestBase {
             assertThat(rejected.statusCode()).as(bad).isEqualTo(422);
             assertThat(rejected.body()).contains("does not look like an image name");
         }
-        assertThat(jdbc.sql("select image from repo").query(String.class).optional()).isEmpty();
+        assertThat(jdbc.sql("select base_image from repo").query(String.class).optional()).isEmpty();
     }
 
     @Test
     void settingAnImageOverHtmxReturnsOnlyTheRepoList() {
         long repo = jdbc.sql("select id from repo").query(Long.class).single();
 
-        HttpResponse<String> set = send(form(project + "/repos/" + repo + "/image", "image", "registry.example/team/agent")
+        HttpResponse<String> set = send(form(project + "/repos/" + repo + "/image", "image", "registry.example/team/base")
                 .header("HX-Request", "true"));
 
-        assertThat(set.body()).contains("value=\"registry.example/team/agent\"").doesNotContain("<html");
+        assertThat(set.body()).contains("value=\"registry.example/team/base\"").doesNotContain("<html");
         assertThat(post(project + "/repos/999/image", "image", "x").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void aBaseImageIsSuggestedFromTheReposFilesAndCanBeTakenWithOneClick() {
+        long repo = jdbc.sql("select id from repo").query(Long.class).single();
+        GITHUB.respond(REPO + "/git/trees/master?recursive=1", 200, Map.of(), """
+                {"truncated": false, "tree": [{"path": "README.md", "type": "blob"}, {"path": "src", "type": "tree"},
+                 {"path": "pom.xml", "type": "blob"}]}""");
+
+        HttpResponse<String> looked = post(project + "/repos/" + repo + "/suggest");
+
+        assertThat(looked.statusCode()).isEqualTo(200);
+        assertThat(looked.body()).contains("Suggested: <code>maven:3-eclipse-temurin-21</code>, because the repo has pom.xml.")
+                .contains("name=\"image\" value=\"maven:3-eclipse-temurin-21\"").contains(">Use it<");
+
+        post(project + "/repos/" + repo + "/image", "image", "maven:3-eclipse-temurin-21");
+
+        assertThat(get(project + "/settings").body()).contains("value=\"maven:3-eclipse-temurin-21\"")
+                .doesNotContain(">Use it<");
+    }
+
+    @Test
+    void aRepoTheDefaultImageSuitsOrThatCannotBeReadGetsNoSuggestion() {
+        long repo = jdbc.sql("select id from repo").query(Long.class).single();
+        jdbc.sql("update repo set suggested_image = 'golang:1', suggested_by = 'go.mod'").update();
+        GITHUB.respond(REPO + "/git/trees/master?recursive=1", 200, Map.of(),
+                "{\"tree\": [{\"path\": \"package.json\", \"type\": \"blob\"}]}");
+
+        assertThat(post(project + "/repos/" + repo + "/suggest").body()).doesNotContain("Suggested:");
+        assertThat(jdbc.sql("select suggested_image from repo").query(String.class).optional()).isEmpty();
+
+        GITHUB.respond(REPO + "/git/trees/master?recursive=1", 404, Map.of(), "{}");
+        assertThat(post(project + "/repos/" + repo + "/suggest").statusCode()).isEqualTo(200);
+        assertThat(post(project + "/repos/999/suggest").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void aRepoIsLookedAtForASuggestionWhenItIsAdded() {
+        GITHUB.respond(REPO + "/git/trees/master?recursive=1", 200, Map.of(),
+                "{\"tree\": [{\"path\": \"go.mod\", \"type\": \"blob\"}]}");
+        long repo = jdbc.sql("select id from repo").query(Long.class).single();
+        send(request(project + "/repos/" + repo).DELETE());
+
+        post(project + "/repos", "repo", "octocat/Hello-World");
+
+        assertThat(jdbc.sql("select suggested_image || ' by ' || suggested_by from repo").query(String.class).single())
+                .isEqualTo("golang:1 by go.mod");
+        assertThat(jdbc.sql("select base_image from repo").query(String.class).optional()).isEmpty();
+    }
+
+    @Test
+    void anImageCanBeRebuiltToPickUpANewerBase() {
+        long repo = jdbc.sql("select id from repo").query(Long.class).single();
+        post(project + "/repos/" + repo + "/image", "image", "golang:1");
+
+        HttpResponse<String> rebuilt = post(project + "/repos/" + repo + "/rebuild");
+
+        assertThat(rebuilt.statusCode()).isEqualTo(200);
+        assertThat(DOCKER.calls()).contains("image rm " + DockerSandbox.image("golang:1"));
+        assertThat(rebuilt.body()).contains("is built again on its next run");
+        assertThat(post(project + "/repos/999/rebuild").statusCode()).isEqualTo(404);
     }
 
     // --- Helpers ---

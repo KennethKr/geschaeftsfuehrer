@@ -22,6 +22,8 @@ import geschaeftsfuehrer.github.model.GitHubRepo;
 import geschaeftsfuehrer.github.model.RepoRef;
 import geschaeftsfuehrer.project.GitHubIdentity;
 import geschaeftsfuehrer.project.Project;
+import geschaeftsfuehrer.run.DockerSandbox;
+import geschaeftsfuehrer.project.BaseImages;
 import geschaeftsfuehrer.project.ProjectStore;
 import geschaeftsfuehrer.project.Repo;
 import geschaeftsfuehrer.project.RepoStatus;
@@ -44,11 +46,13 @@ public class ProjectController {
     private final ProjectStore store;
     private final GitHubIdentity identity;
     private final ProjectPage page;
+    private final DockerSandbox sandbox;
 
-    ProjectController(ProjectStore store, GitHubIdentity identity, ProjectPage page) {
+    ProjectController(ProjectStore store, GitHubIdentity identity, ProjectPage page, DockerSandbox sandbox) {
         this.store = store;
         this.identity = identity;
         this.page = page;
+        this.sandbox = sandbox;
     }
 
     @GetMapping("/projects")
@@ -64,6 +68,7 @@ public class ProjectController {
                 found -> {
                     Project project = store.projectNamed(found.owner() + "/" + found.name());
                     store.linkRepo(project.id(), found);
+                    suggestBaseImage(identity.anyClient(), found);
                     return redirectTo(project);
                 },
                 problem -> rejected(response, model, REPO_PROBLEM, problem, projects(model)));
@@ -108,6 +113,7 @@ public class ProjectController {
         return withRepo(identity.clientFor(project), repo,
                 found -> {
                     store.linkRepo(project.id(), found);
+                    suggestBaseImage(identity.clientFor(project), found);
                     return repos(project, model, htmx);
                 },
                 problem -> rejected(response, model, REPO_PROBLEM, problem, repos(project, model, htmx)));
@@ -150,7 +156,39 @@ public class ProjectController {
         return toSettings(project);
     }
 
-    /** Names the container image a repo's runs use. Blank goes back to the default image. */
+    /** Looks at the repo's files again and suggests the base image they point to. */
+    @PostMapping("/projects/{projectId}/repos/{repoId}/suggest")
+    String suggest(@PathVariable long projectId, @PathVariable long repoId, Model model) {
+        Project project = existing(store.project(projectId));
+        Repo repo = existing(store.repo(repoId));
+        GitHubClient github = identity.clientFor(project);
+        if (github.getRepo(repo.ref()) instanceof GitHubResult.Ok<GitHubRepo> found) {
+            suggestBaseImage(github, found.value());
+        }
+        return repos(project, model, false);
+    }
+
+    /** Throws away the image built on the repo's base, so the next run builds it on the base as it is by then. */
+    @PostMapping("/projects/{projectId}/repos/{repoId}/rebuild")
+    String rebuild(@PathVariable long projectId, @PathVariable long repoId, Model model) {
+        Project project = existing(store.project(projectId));
+        Repo repo = existing(store.repo(repoId));
+        sandbox.forgetImage(repo.baseImage());
+        model.addAttribute("imageNote", "The image for " + repo.fullName() + " is built again on its next run.");
+        return repos(project, model, false);
+    }
+
+    /** Records what the repo's files point to. A repo that cannot be read keeps what was suggested before. */
+    private void suggestBaseImage(GitHubClient github, GitHubRepo repo) {
+        if (github.listFiles(repo.ref(), repo.defaultBranch())
+                instanceof GitHubResult.Ok<java.util.List<String>> files) {
+            Optional<BaseImages.Suggestion> suggestion = BaseImages.suggest(files.value());
+            store.suggestion(repo.id(), suggestion.map(BaseImages.Suggestion::image).orElse(null),
+                    suggestion.map(BaseImages.Suggestion::by).orElse(null));
+        }
+    }
+
+    /** Names the image a repo's runs are built on. Blank goes back to the default. */
     @PostMapping("/projects/{projectId}/repos/{repoId}/image")
     String setImage(@PathVariable long projectId, @PathVariable long repoId, @RequestParam String image, Model model,
             HttpServletResponse response,
@@ -160,9 +198,9 @@ public class ProjectController {
         String typed = image.strip();
         if (!typed.isEmpty() && !IMAGE.matcher(typed).matches()) {
             return rejected(response, model, IMAGE_PROBLEM,
-                    "That does not look like an image name, such as webshop-agent:latest.", repos(project, model, htmx));
+                    "That does not look like an image name, such as maven:3-eclipse-temurin-21.", repos(project, model, htmx));
         }
-        store.image(repoId, typed.isEmpty() ? null : typed);
+        store.baseImage(repoId, typed.isEmpty() ? null : typed);
         return repos(project, model, htmx);
     }
 

@@ -28,6 +28,9 @@ public interface GitHubClient {
     GitHubResult<List<IssueComment>> listComments(RepoRef ref, int number);
 
     /** Posts a comment and answers with its URL. */
+    /** Every file on a branch, as paths from the top of the repo. A very large repo's list may be cut short. */
+    GitHubResult<List<String>> listFiles(RepoRef ref, String branch);
+
     GitHubResult<String> createComment(RepoRef ref, int number, String body);
 
     /** Puts a reaction such as {@code eyes} or {@code +1} on a comment. Answers the reaction's id. */

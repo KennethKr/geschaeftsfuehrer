@@ -86,6 +86,7 @@ public class ProjectPage {
         List<Repo> repos = projects.reposOf(project.id());
         model.addAttribute("project", project);
         model.addAttribute("repos", repos);
+        model.addAttribute("defaultBase", geschaeftsfuehrer.run.DockerSandbox.DEFAULT_BASE);
         model.addAttribute("actsAs", identity.describe(project, repos));
         model.addAttribute("owners", repos.stream().map(Repo::owner).distinct()
                 .map(owner -> new Owner(owner, apps.forOwner(owner).orElse(null))).toList());

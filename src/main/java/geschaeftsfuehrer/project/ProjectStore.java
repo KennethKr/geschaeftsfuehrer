@@ -11,7 +11,8 @@ import geschaeftsfuehrer.github.model.GitHubRepo;
 @Repository
 public class ProjectStore {
 
-    private static final String REPO_COLUMNS = "repo.id, repo.github_id, repo.owner, repo.name, repo.private, repo.image";
+    private static final String REPO_COLUMNS = "repo.id, repo.github_id, repo.owner, repo.name, repo.private,"
+            + " repo.base_image, repo.suggested_image, repo.suggested_by";
 
     private final JdbcClient jdbc;
 
@@ -84,13 +85,20 @@ public class ProjectStore {
         jdbc.sql("delete from project_repo where project_id = ? and repo_id = ?").params(projectId, repoId).update();
     }
 
-    /** Sets the container image the repo's runs use; null goes back to the default. */
-    public void image(long repoId, String image) {
-        jdbc.sql("update repo set image = ? where id = ?").params(image, repoId).update();
+    /** Sets the image the repo's runs are built on; null goes back to the default. */
+    public void baseImage(long repoId, String image) {
+        jdbc.sql("update repo set base_image = ? where id = ?").params(image, repoId).update();
+    }
+
+    /** Records which base image the repo's files point to, and which file said so; nulls for none. */
+    public void suggestion(long githubId, String image, String by) {
+        jdbc.sql("update repo set suggested_image = ?, suggested_by = ? where github_id = ?")
+                .params(image, by, githubId).update();
     }
 
     private static Repo repo(java.sql.ResultSet row, int rowNumber) throws java.sql.SQLException {
         return new Repo(row.getLong("id"), row.getLong("github_id"), row.getString("owner"),
-                row.getString("name"), row.getBoolean("private"), row.getString("image"));
+                row.getString("name"), row.getBoolean("private"), row.getString("base_image"),
+                row.getString("suggested_image"), row.getString("suggested_by"));
     }
 }

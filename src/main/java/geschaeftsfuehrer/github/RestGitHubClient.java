@@ -75,6 +75,12 @@ public class RestGitHubClient implements GitHubClient {
     }
 
     @Override
+    public GitHubResult<List<String>> listFiles(RepoRef ref, String branch) {
+        return http.call(ref.owner(), HttpMethod.GET, repoPath(ref) + "/git/trees/" + branch + "?recursive=1", null, 200,
+                new ParameterizedTypeReference<TreeJson>() {}, TreeJson::files);
+    }
+
+    @Override
     public GitHubResult<String> createComment(RepoRef ref, int number, String body) {
         return http.call(ref.owner(), HttpMethod.POST, repoPath(ref) + "/issues/" + number + "/comments", Map.of("body", body), 201,
                 new ParameterizedTypeReference<CreatedJson>() {}, CreatedJson::url);
@@ -218,6 +224,21 @@ public class RestGitHubClient implements GitHubClient {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record ReactionJson(Long id) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record TreeJson(List<Entry> tree) {
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        private record Entry(String path, String type) {}
+
+        /** The paths of the files, leaving out folders and submodules. */
+        Optional<List<String>> files() {
+            if (tree == null || tree.stream().anyMatch(entry -> entry.path() == null)) {
+                return Optional.empty();
+            }
+            return Optional.of(tree.stream().filter(entry -> "blob".equals(entry.type())).map(Entry::path).toList());
+        }
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record CreatedJson(@JsonProperty("html_url") String htmlUrl) {

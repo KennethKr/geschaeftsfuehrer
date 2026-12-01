@@ -81,12 +81,24 @@
                 <form class="inline" method="post" th:action="${reposUrl} + '/' + ${repo.id()} + '/image'"
                       th:attr="hx-post=${reposUrl} + '/' + ${repo.id()} + '/image'"
                       hx-target="#repos" hx-swap="outerHTML">
-                    <label>Image <input name="image" autocomplete="off" th:value="${repo.image()}"
-                                        th:placeholder="${repo.imageOrDefault()}"></label>
+                    <label>Base image <input name="image" autocomplete="off" th:value="${repo.baseImage()}"
+                                             th:placeholder="${defaultBase}"></label>
                     <button>Set</button>
+                </form>
+                <form class="inline" method="post" th:action="${reposUrl} + '/' + ${repo.id()} + '/rebuild'">
+                    <button class="quiet" title="Build the agent's image again, on the base image as it is now">Rebuild</button>
+                </form>
+                <form class="inline" method="post" th:action="${reposUrl} + '/' + ${repo.id()} + '/suggest'">
+                    <button class="quiet" title="Look at the repo's files and suggest a base image">Suggest</button>
                 </form>
                 <button type="button" class="quiet" th:attr="hx-delete=${reposUrl} + '/' + ${repo.id()}"
                         hx-target="#repos" hx-swap="outerHTML">Remove</button>
+                <form class="inline actions" method="post" th:if="${repo.hasUntakenSuggestion()}"
+                      th:action="${reposUrl} + '/' + ${repo.id()} + '/image'">
+                    <span class="hint">Suggested: <code th:text="${repo.suggestedImage()}">image</code>, because the repo has <th:block th:text="${repo.suggestedBy()}">file</th:block>.</span>
+                    <input type="hidden" name="image" th:value="${repo.suggestedImage()}">
+                    <button>Use it</button>
+                </form>
             </li>
         </ul>
         <form class="line" method="post" th:action="${reposUrl}" th:attr="hx-post=${reposUrl}"
@@ -96,6 +108,12 @@
         </form>
         <p class="problem" th:if="${repoProblem}" th:text="${repoProblem}">problem</p>
         <p class="problem" th:if="${imageProblem}" th:text="${imageProblem}">problem</p>
+        <p class="hint" th:if="${imageNote}" th:text="${imageNote}">note</p>
+        <p class="hint">A repo's runs happen in a container built on its base image, with the agent's own tools
+            added on top the first time. Name any Debian or Ubuntu based image that has what the repo needs to
+            build and test, such as <code>maven:3-eclipse-temurin-21</code> or <code>golang:1</code>. Empty means
+            <code th:text="${defaultBase}">node</code>. The image runs with your Claude login and the repo's
+            code inside it, so name images you trust.</p>
     </section>
 </main>
 <span th:remove="all">

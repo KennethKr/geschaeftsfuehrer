@@ -310,6 +310,28 @@ class RestGitHubClientTest {
     }
 
     @Test
+    void listsEveryFileOfABranchAndLeavesFoldersOut() {
+        github.respond(REPO + "/git/trees/main?recursive=1", 200, Map.of(), """
+                {"sha": "abc", "truncated": true, "tree": [
+                  {"path": "README.md", "type": "blob"}, {"path": "src", "type": "tree"},
+                  {"path": "src/main/App.java", "type": "blob"}, {"path": "lib", "type": "commit"}]}""");
+
+        assertThat(client.listFiles(HELLO, "main")).isEqualTo(new Ok<>(List.of("README.md", "src/main/App.java")));
+        assertThat(github.requests()).containsExactly(GitHubStub.Request.get(REPO + "/git/trees/main?recursive=1", AUTH));
+    }
+
+    @Test
+    void aFileListThatIsMissingOrMisshapenIsAFailure() {
+        assertThat(client.listFiles(HELLO, "gone")).isEqualTo(failed(Failure.NOT_FOUND));
+
+        github.respond(REPO + "/git/trees/main?recursive=1", 200, Map.of(), "{\"sha\": \"abc\"}");
+        assertThat(client.listFiles(HELLO, "main")).isEqualTo(failed(Failure.UNREACHABLE));
+
+        github.respond(REPO + "/git/trees/main?recursive=1", 200, Map.of(), "{\"tree\": [{\"type\": \"blob\"}]}");
+        assertThat(client.listFiles(HELLO, "main")).isEqualTo(failed(Failure.UNREACHABLE));
+    }
+
+    @Test
     void opensAPullRequestAndAnswersWithItsUrl() {
         github.respond("POST", REPO + "/pulls", 201, Map.of(),
                 "{\"number\": 43, \"html_url\": \"https://github.com/octocat/Hello-World/pull/43\"}");

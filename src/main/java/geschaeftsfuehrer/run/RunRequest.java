@@ -9,9 +9,10 @@ import geschaeftsfuehrer.secrets.TokenSource;
  * Everything needed to start a run. The start form builds one today; agents will build
  * the same thing, so nothing about starting a run lives in the UI.
  *
- * @param model the model to run on, or null to leave it to the Claude CLI
+ * @param baseImage the image the repo's runs are built on, or null for the default
+ * @param model     the model to run on, or null to leave it to the Claude CLI
  */
-public record RunRequest(long projectId, long repoId, RepoRef repo, String image, String model, Target target,
+public record RunRequest(long projectId, long repoId, RepoRef repo, String baseImage, String model, Target target,
         String skillName, String skillDescription, String skillInstructions, String trigger, Starter starter,
         Access access) {
 
