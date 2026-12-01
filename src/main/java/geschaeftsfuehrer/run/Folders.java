@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /** Folders the daemon keeps things in and throws away again. */
-final class Folders {
+public final class Folders {
 
     private Folders() {}
 

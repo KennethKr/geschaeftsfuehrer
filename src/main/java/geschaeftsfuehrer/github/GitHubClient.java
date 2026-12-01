@@ -3,6 +3,17 @@ package geschaeftsfuehrer.github;
 import java.util.List;
 import java.util.Optional;
 
+import geschaeftsfuehrer.github.model.Board;
+import geschaeftsfuehrer.github.model.BoardRef;
+import geschaeftsfuehrer.github.model.FiledIssue;
+import geschaeftsfuehrer.github.model.GitHubRepo;
+import geschaeftsfuehrer.github.model.Issue;
+import geschaeftsfuehrer.github.model.IssueComment;
+import geschaeftsfuehrer.github.model.IssueDraft;
+import geschaeftsfuehrer.github.model.PullRequestDraft;
+import geschaeftsfuehrer.github.model.RepoComment;
+import geschaeftsfuehrer.github.model.RepoRef;
+
 /**
  * The only way the app talks to GitHub's API, so the personal-token implementation
  * can be swapped for a GitHub App without touching callers.

@@ -6,10 +6,10 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import geschaeftsfuehrer.github.FiledIssue;
-import geschaeftsfuehrer.github.Issue;
-import geschaeftsfuehrer.github.IssueComment;
-import geschaeftsfuehrer.github.RepoRef;
+import geschaeftsfuehrer.github.model.FiledIssue;
+import geschaeftsfuehrer.github.model.Issue;
+import geschaeftsfuehrer.github.model.IssueComment;
+import geschaeftsfuehrer.github.model.RepoRef;
 import geschaeftsfuehrer.run.RunPrompt.Workspace;
 
 class RunPromptTest {
@@ -142,7 +142,7 @@ class RunPromptTest {
     void aRunOnAnIssueIsToldItMayAnswerWithOnlyAReaction() {
         assertThat(RunPrompt.forIssue("develop", new RepoRef("octocat", "Hello-World"),
                 new RunPrompt.Workspace("geschaeftsfuehrer/issue-42", "main", false), "",
-                new geschaeftsfuehrer.github.Issue(42, "Title", "Body", "octocat", "OWNER", "https://x", false), List.of(), "b0undary"))
+                new geschaeftsfuehrer.github.model.Issue(42, "Title", "Body", "octocat", "OWNER", "https://x", false), List.of(), "b0undary"))
                 .contains("`React: +1`").contains("+1, -1, laugh, confused, heart, hooray, rocket, eyes");
         assertThat(RunPrompt.continued(new RepoRef("octocat", "Hello-World"),
                 new RunPrompt.Workspace("geschaeftsfuehrer/issue-42", "main", false), null, List.of(), "b0undary"))

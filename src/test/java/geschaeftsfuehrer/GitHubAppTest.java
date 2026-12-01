@@ -18,9 +18,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 
-import geschaeftsfuehrer.github.AppKeyTest;
+import geschaeftsfuehrer.agent.AgentClock;
 import geschaeftsfuehrer.github.GitHubStub;
 import geschaeftsfuehrer.run.TestGit;
+import geschaeftsfuehrer.secrets.AppKeyTest;
+import geschaeftsfuehrer.secrets.SecretStore;
+import geschaeftsfuehrer.web.GitHubAppController;
 
 /** Creating a GitHub App for an organisation and acting as it, over real HTTP with a stand-in for GitHub. */
 class GitHubAppTest extends AppTestBase {

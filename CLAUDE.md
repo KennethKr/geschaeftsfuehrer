@@ -11,6 +11,21 @@ Local daemon with a web UI that schedules and runs Claude Code skills against Gi
 - Agents run as `docker run` containers with the Claude CLI in headless mode. The daemon reads the CLI's JSON event stream.
 - Run logs are files under `data/runs/`; the database stores only their paths.
 
+## Layout
+
+Code lives under `geschaeftsfuehrer`, one package per subject. A package may use the ones below it in this list, never the ones above, and no two packages use each other.
+
+- `web`: every controller and page helper. Nothing depends on it.
+- `agent`: agents, their clock and schedule, the board watcher, rules and hand-overs.
+- `project`: projects, repos, and who a project acts as on GitHub.
+- `skill`: the skill library.
+- `run`: the run engine: sandbox, git, prompts, sessions.
+- `github`: the GitHub client. REST calls in `RestGitHubClient`, board queries (GraphQL) in `BoardQueries`, the shared HTTP call in `GitHubHttp`.
+- `github.model`: the records GitHub hands back.
+- `secrets`: keychain, tokens, credentials, keys.
+
+Tests that drive the whole app over HTTP sit in the top package; unit tests sit with what they test.
+
 ## Rules
 
 - Bind the web server to `127.0.0.1` only. The UI can launch agents with repo access, so it must not be reachable from the network.

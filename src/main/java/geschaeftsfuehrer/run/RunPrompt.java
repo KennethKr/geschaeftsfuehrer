@@ -2,11 +2,11 @@ package geschaeftsfuehrer.run;
 
 import java.util.List;
 
-import geschaeftsfuehrer.github.FiledIssue;
-import geschaeftsfuehrer.github.Issue;
-import geschaeftsfuehrer.github.IssueComment;
-import geschaeftsfuehrer.github.RepoRef;
-import geschaeftsfuehrer.github.Unguessable;
+import geschaeftsfuehrer.github.model.FiledIssue;
+import geschaeftsfuehrer.github.model.Issue;
+import geschaeftsfuehrer.github.model.IssueComment;
+import geschaeftsfuehrer.github.model.RepoRef;
+import geschaeftsfuehrer.secrets.Unguessable;
 
 /** What every run is told, whatever the skill: where it is, how its work leaves, and what it is about. */
 public final class RunPrompt {

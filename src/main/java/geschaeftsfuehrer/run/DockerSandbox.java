@@ -19,8 +19,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-import geschaeftsfuehrer.github.Keychain;
-import geschaeftsfuehrer.github.TokenSource;
+import geschaeftsfuehrer.secrets.Keychain;
+import geschaeftsfuehrer.secrets.TokenSource;
 
 /**
  * Runs one agent in one container. The container gets the Claude token and nothing for GitHub;

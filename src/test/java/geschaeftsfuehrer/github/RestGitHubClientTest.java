@@ -1,7 +1,7 @@
 package geschaeftsfuehrer.github;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static geschaeftsfuehrer.github.GitHubResult.failed;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
@@ -17,6 +17,16 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import geschaeftsfuehrer.github.GitHubResult.Failure;
 import geschaeftsfuehrer.github.GitHubResult.Ok;
+import geschaeftsfuehrer.github.model.Board;
+import geschaeftsfuehrer.github.model.BoardRef;
+import geschaeftsfuehrer.github.model.FiledIssue;
+import geschaeftsfuehrer.github.model.GitHubRepo;
+import geschaeftsfuehrer.github.model.Issue;
+import geschaeftsfuehrer.github.model.IssueComment;
+import geschaeftsfuehrer.github.model.IssueDraft;
+import geschaeftsfuehrer.github.model.PullRequestDraft;
+import geschaeftsfuehrer.github.model.RepoComment;
+import geschaeftsfuehrer.github.model.RepoRef;
 
 class RestGitHubClientTest {
 

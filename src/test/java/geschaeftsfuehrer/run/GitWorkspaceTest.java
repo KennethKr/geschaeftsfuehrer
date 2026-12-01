@@ -12,7 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import geschaeftsfuehrer.github.RepoRef;
+import geschaeftsfuehrer.github.model.RepoRef;
 import geschaeftsfuehrer.run.GitWorkspace.Checkout;
 import geschaeftsfuehrer.run.GitWorkspace.GitFailed;
 
@@ -20,7 +20,7 @@ class GitWorkspaceTest {
 
     static final RepoRef HELLO = new RepoRef("octocat", "Hello-World");
     static final String BRANCH = "geschaeftsfuehrer/issue-42-run-7";
-    static final geschaeftsfuehrer.github.TokenSource TOKEN = () -> Optional.of("test-token");
+    static final geschaeftsfuehrer.secrets.TokenSource TOKEN = () -> Optional.of("test-token");
 
     @TempDir
     Path temp;

@@ -7,7 +7,7 @@ import geschaeftsfuehrer.run.DockerSandbox.Exit;
 import geschaeftsfuehrer.run.DockerSandbox.Limits;
 
 /** How the agent's part of a run ended. Only {@link RunStatus#SUCCEEDED} lets anything out to GitHub. */
-record Verdict(RunStatus status, String detail) {
+public record Verdict(RunStatus status, String detail) {
 
     static Verdict of(Exit exit, Optional<AgentEvent.Outcome> outcome, Limits limits) {
         if (exit.end() == End.STOPPED) {

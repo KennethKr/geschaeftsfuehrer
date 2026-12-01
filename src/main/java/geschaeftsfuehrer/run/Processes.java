@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /** Runs host commands. Secrets go in {@code environment}, never in {@code command}. */
-final class Processes {
+public final class Processes {
 
     /** How a command ended, with everything it printed. */
     record Finished(int exitCode, String output) {

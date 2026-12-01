@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import geschaeftsfuehrer.agent.AgentClock;
 import geschaeftsfuehrer.run.TestGit;
 
 /** The dashboard and the tabs of a project: what a person sees, over real HTTP. */

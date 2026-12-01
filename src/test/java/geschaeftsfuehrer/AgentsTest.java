@@ -11,7 +11,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import geschaeftsfuehrer.github.GitHubStub;
+import geschaeftsfuehrer.agent.AgentClock;
+import geschaeftsfuehrer.agent.AgentSchedule;
+import geschaeftsfuehrer.agent.AgentStarter;
+import geschaeftsfuehrer.agent.AgentStore;
 import geschaeftsfuehrer.run.TestGit;
 
 /** Agents over real HTTP, with time moved by hand through the agent clock. */

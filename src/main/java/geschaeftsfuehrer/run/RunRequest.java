@@ -1,9 +1,9 @@
 package geschaeftsfuehrer.run;
 
 import geschaeftsfuehrer.github.GitHubClient;
-import geschaeftsfuehrer.github.Issue;
-import geschaeftsfuehrer.github.RepoRef;
-import geschaeftsfuehrer.github.TokenSource;
+import geschaeftsfuehrer.github.model.Issue;
+import geschaeftsfuehrer.github.model.RepoRef;
+import geschaeftsfuehrer.secrets.TokenSource;
 
 /**
  * Everything needed to start a run. The start form builds one today; agents will build

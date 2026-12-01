@@ -18,6 +18,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import geschaeftsfuehrer.github.GitHubResult.Failure;
+import geschaeftsfuehrer.secrets.AppKey;
 
 /**
  * The calls a GitHub App makes about itself: being created from a manifest, finding where it

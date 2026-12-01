@@ -3,7 +3,6 @@ package geschaeftsfuehrer;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-
 import javax.sql.DataSource;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -13,7 +12,7 @@ import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteDataSource;
 
 @Configuration
-class DatabaseConfig {
+public class DatabaseConfig {
 
     @Bean
     DataSource dataSource(@Value("${geschaeftsfuehrer.data-dir}") Path dataDir) throws IOException {

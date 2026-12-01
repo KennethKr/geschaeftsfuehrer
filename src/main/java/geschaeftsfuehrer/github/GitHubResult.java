@@ -2,6 +2,8 @@ package geschaeftsfuehrer.github;
 
 import java.util.function.Function;
 
+import geschaeftsfuehrer.secrets.Keychain;
+
 /** Every way a GitHub call can end: with the answer, or with the reason there is none. */
 public sealed interface GitHubResult<T> {
 

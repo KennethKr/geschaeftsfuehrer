@@ -15,8 +15,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import geschaeftsfuehrer.github.RepoRef;
-import geschaeftsfuehrer.github.TokenSource;
+import geschaeftsfuehrer.github.model.RepoRef;
+import geschaeftsfuehrer.secrets.TokenSource;
 
 /**
  * Gets a repo into a run and the run's commits out again, with whichever token the run acts with.

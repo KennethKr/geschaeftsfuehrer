@@ -14,6 +14,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import geschaeftsfuehrer.agent.AgentClock;
+import geschaeftsfuehrer.agent.AgentMoves;
 import geschaeftsfuehrer.github.GitHubStub;
 import geschaeftsfuehrer.run.TestGit;
 
@@ -1122,9 +1124,10 @@ class BoardTest extends AppTestBase {
         eventually(() -> assertThat(get(project + "/activity").body())
                 .contains("Not moved: agents have passed this issue between them 6 times. It waits for a person."));
         assertThat(GITHUB.requests()).noneMatch(request -> request.body().contains("updateProjectV2ItemFieldValue"));
-        assertThat(GITHUB.requests()).anyMatch(request -> request.method().equals("POST")
+        // The trail is written just before the comment is sent, so the comment may still be on its way.
+        eventually(() -> assertThat(GITHUB.requests()).anyMatch(request -> request.method().equals("POST")
                 && request.body().contains("passed this issue between them 6 times")
-                && request.body().contains("stays in **In progress** until a person comments or moves it"));
+                && request.body().contains("stays in **In progress** until a person comments or moves it")));
         assertThat(count("issue_wake")).isZero();
     }
 

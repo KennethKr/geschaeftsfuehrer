@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  * @param comment  what is left to post; empty when the agent said nothing beyond a status
  * @param reaction one of GitHub's reactions, when the agent asked for one
  */
-record Closing(Optional<String> comment, Optional<String> reaction) {
+public record Closing(Optional<String> comment, Optional<String> reaction) {
 
     /** Every reaction GitHub has, by the name its API uses. */
     static final List<String> REACTIONS = List.of("+1", "-1", "laugh", "confused", "heart", "hooray", "rocket", "eyes");

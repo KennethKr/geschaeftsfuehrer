@@ -16,7 +16,7 @@ import java.util.stream.Stream;
  *
  * @param notes what was left out and why, for the run's log
  */
-record IssueDrafts(List<Draft> drafts, List<String> notes) {
+public record IssueDrafts(List<Draft> drafts, List<String> notes) {
 
     /** The folder as the agent sees it. */
     static final String CONTAINER_PATH = "/geschaeftsfuehrer-issues";

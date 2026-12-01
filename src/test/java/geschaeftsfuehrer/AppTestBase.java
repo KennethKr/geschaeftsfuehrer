@@ -25,6 +25,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import geschaeftsfuehrer.agent.BoardWatcher;
 import geschaeftsfuehrer.github.GitHubStub;
 import geschaeftsfuehrer.run.TestDocker;
 import geschaeftsfuehrer.run.TestGit;
@@ -35,7 +36,7 @@ import geschaeftsfuehrer.run.TestGit;
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @ExtendWith(OutputCaptureExtension.class)
-abstract class AppTestBase {
+public abstract class AppTestBase {
 
     static final String TOKEN = "ghp_test-token-never-logged";
     static final String CLAUDE_TOKEN = "sk-ant-oat01-test-never-logged";

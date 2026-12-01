@@ -7,11 +7,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import geschaeftsfuehrer.github.ClaudeToken;
 import geschaeftsfuehrer.run.DockerSandbox.Limits;
+import geschaeftsfuehrer.secrets.ClaudeToken;
 
 @Configuration
-class RunConfig {
+public class RunConfig {
 
     @Bean
     Limits limits(@Value("${geschaeftsfuehrer.runs.max-duration}") Duration total,

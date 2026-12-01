@@ -1,7 +1,7 @@
 package geschaeftsfuehrer.github;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static geschaeftsfuehrer.github.GitHubResult.failed;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.Map;
@@ -18,6 +18,8 @@ import geschaeftsfuehrer.github.GitHubAppClient.CreatedApp;
 import geschaeftsfuehrer.github.GitHubAppClient.InstallationToken;
 import geschaeftsfuehrer.github.GitHubResult.Failure;
 import geschaeftsfuehrer.github.GitHubResult.Ok;
+import geschaeftsfuehrer.secrets.AppKey;
+import geschaeftsfuehrer.secrets.AppKeyTest;
 
 class GitHubAppClientTest {
 
