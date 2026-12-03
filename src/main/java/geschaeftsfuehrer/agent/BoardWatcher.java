@@ -26,6 +26,7 @@ import geschaeftsfuehrer.project.ProjectStore;
 import geschaeftsfuehrer.project.Repo;
 import geschaeftsfuehrer.project.RunTargets;
 import geschaeftsfuehrer.run.Run;
+import geschaeftsfuehrer.run.RunLimits;
 import geschaeftsfuehrer.run.RunService;
 import geschaeftsfuehrer.run.RunStore;
 
@@ -54,7 +55,7 @@ public class BoardWatcher {
     private final RunStore runs;
     private final AgentStarter starter;
     private final GitHubIdentity identity;
-    private final int maxRunning;
+    private final RunLimits limits;
     private final Duration quiet;
     private final Duration maxAge;
 
@@ -62,7 +63,7 @@ public class BoardWatcher {
     private final Map<Long, String> problems = new ConcurrentHashMap<>();
 
     BoardWatcher(BoardStore board, AgentStore agents, ProjectStore projects, RunStore runs, AgentStarter starter,
-            GitHubIdentity identity, @Value("${geschaeftsfuehrer.agents.max-running}") int maxRunning,
+            GitHubIdentity identity, RunLimits limits,
             @Value("${geschaeftsfuehrer.agents.quiet}") Duration quiet,
             @Value("${geschaeftsfuehrer.agents.max-age}") Duration maxAge) {
         this.board = board;
@@ -71,7 +72,7 @@ public class BoardWatcher {
         this.runs = runs;
         this.starter = starter;
         this.identity = identity;
-        this.maxRunning = maxRunning;
+        this.limits = limits;
         this.quiet = quiet;
         this.maxAge = maxAge;
     }
@@ -219,7 +220,7 @@ public class BoardWatcher {
                         : "Nothing started: the issue left the column.");
             } else if (runs.activeOn(wake.repoId(), wake.issueNumber())) {
                 board.outcome(wake.eventId(), agent.get().name() + " starts again when its current run ends.");
-            } else if (runs.running().size() >= maxRunning) {
+            } else if (runs.running().size() >= limits.atOnce()) {
                 board.outcome(wake.eventId(), agent.get().name() + " is waiting for a free slot.");
             } else {
                 start(wake, agent.get());

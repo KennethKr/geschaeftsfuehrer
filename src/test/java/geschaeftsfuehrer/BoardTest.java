@@ -1032,6 +1032,50 @@ class BoardTest extends AppTestBase {
         assertThat(count("run")).isEqualTo(3);
     }
 
+    @Test
+    void withTheCapSetToOneOnlyOneRunGoesAndTheNextWaitsItsTurn() throws Exception {
+        post("/settings/runs-at-once", "runs", "1");
+        DOCKER.agent(UNTIL_RELEASED);
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+        place(43, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+
+        clock.tick(t0.plusMinutes(3).plusSeconds(1));
+
+        eventually(() -> assertThat(count("run where status = 'running'")).isEqualTo(1));
+        assertThat(get(project + "/activity").body()).containsOnlyOnce("Triage is waiting for a free slot.");
+        assertThat(office()).contains("\"desks\":1");
+
+        DOCKER.flag("go");
+        awaitRuns();
+        clock.tick(t0.plusMinutes(4));
+        awaitRuns();
+        assertThat(count("run")).isEqualTo(2);
+    }
+
+    @Test
+    void aRaisedCapLetsMoreRunsGoAtOnceFromTheNextLook() throws Exception {
+        DOCKER.agent(UNTIL_RELEASED);
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        for (int issue : new int[] {42, 43, 44}) {
+            place(issue, "Ready", t0.plusSeconds(30));
+        }
+        clock.tick(t0.plusMinutes(1));
+        clock.tick(t0.plusMinutes(3).plusSeconds(1));
+        eventually(() -> assertThat(count("run where status = 'running'")).isEqualTo(2));
+
+        post("/settings/runs-at-once", "runs", "3");
+        clock.tick(t0.plusMinutes(4));
+
+        eventually(() -> assertThat(count("run where status = 'running'")).isEqualTo(3));
+        assertThat(office()).contains("\"desks\":3");
+        DOCKER.flag("go");
+        awaitRuns();
+    }
+
     // --- Quiet start, catching up, and age ---
 
     @Test

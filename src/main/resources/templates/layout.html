@@ -17,6 +17,8 @@
     <a th:href="@{/}" th:classappend="${at == 'dashboard'} ? 'on'">Dashboard</a>
     <a th:href="@{/projects}" th:classappend="${at == 'projects'} ? 'on'">Projects</a>
     <a th:href="@{/skills}" th:classappend="${at == 'skills'} ? 'on'">Skills</a>
+    <span class="spacer"></span>
+    <a th:href="@{/settings}" th:classappend="${at == 'settings'} ? 'on'">Settings</a>
 </nav>
 
 <!-- The top of every page of one project: its name, who it acts as, and its tabs. -->

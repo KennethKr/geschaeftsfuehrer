@@ -83,7 +83,7 @@ public abstract class AppTestBase {
 
     @BeforeEach
     void cleanSlate() {
-        for (String table : List.of("session", "github_app", "issue_wake", "issue_hops", "event", "board_item", "agent_rule", "run_filed_issue", "run", "agent", "project_repo", "repo", "project", "skill")) {
+        for (String table : List.of("setting", "session", "github_app", "issue_wake", "issue_hops", "event", "board_item", "agent_rule", "run_filed_issue", "run", "agent", "project_repo", "repo", "project", "skill")) {
             jdbc.sql("delete from " + table).update();
         }
         GITHUB.reset();

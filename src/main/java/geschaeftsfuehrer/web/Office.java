@@ -5,7 +5,6 @@ import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import geschaeftsfuehrer.agent.Agent;
@@ -13,6 +12,7 @@ import geschaeftsfuehrer.agent.BoardStore;
 import geschaeftsfuehrer.project.Project;
 import geschaeftsfuehrer.project.ProjectStore;
 import geschaeftsfuehrer.run.Run;
+import geschaeftsfuehrer.run.RunLimits;
 import geschaeftsfuehrer.run.RunLog;
 
 /**
@@ -47,7 +47,7 @@ public class Office {
             Integer issue, String bubble, String url) {}
 
     /**
-     * @param desks how many runs may go at once: the office has that many desks
+     * @param desks how many runs may go at once across every project: the office has that many desks
      */
     public record Scene(int desks, List<Figure> figures, List<BoardStore.HandOver> handOvers) {}
 
@@ -59,21 +59,21 @@ public class Office {
     private final ProjectStore projects;
     private final RunLog log;
     private final Clock clock;
-    private final int desks;
+    private final RunLimits limits;
 
     Office(AgentRows rows, BoardStore board, ProjectStore projects, RunLog log, Clock clock,
-            @Value("${geschaeftsfuehrer.agents.max-running}") int desks) {
+            RunLimits limits) {
         this.rows = rows;
         this.board = board;
         this.projects = projects;
         this.log = log;
         this.clock = clock;
-        this.desks = desks;
+        this.limits = limits;
     }
 
     public Scene of(long projectId) {
         String since = clock.instant().minus(HAND_OVER_SHOWN).truncatedTo(ChronoUnit.SECONDS).toString();
-        return new Scene(desks, figures(projectId), board.handOvers(projectId, since));
+        return new Scene(limits.atOnce(), figures(projectId), board.handOvers(projectId, since));
     }
 
     /** Every project that has an agent, as a floor. */
@@ -85,7 +85,8 @@ public class Office {
     }
 
     private Floor floor(Project project, List<Figure> figures) {
-        return new Floor(project.id(), project.name(), "/projects/" + project.id() + "/office", desks, figures);
+        return new Floor(project.id(), project.name(), "/projects/" + project.id() + "/office", limits.atOnce(),
+                figures);
     }
 
     private List<Figure> figures(long projectId) {

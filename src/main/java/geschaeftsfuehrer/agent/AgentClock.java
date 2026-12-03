@@ -17,6 +17,7 @@ import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Component;
 
 import geschaeftsfuehrer.project.RunTargets;
+import geschaeftsfuehrer.run.RunLimits;
 import geschaeftsfuehrer.run.RunStore;
 import geschaeftsfuehrer.run.SessionStore;
 
@@ -37,7 +38,7 @@ public class AgentClock {
     private final BoardWatcher watcher;
     private final SessionStore sessions;
     private final Clock clock;
-    private final int maxRunning;
+    private final RunLimits limits;
     private final Duration catchUp;
     private final Instant readyAt;
     private final boolean ticking;
@@ -47,7 +48,7 @@ public class AgentClock {
 
     public AgentClock(AgentStore agents, RunStore runs, AgentStarter starter, BoardWatcher watcher,
             SessionStore sessions, Clock clock,
-            @Value("${geschaeftsfuehrer.agents.max-running}") int maxRunning,
+            RunLimits limits,
             @Value("${geschaeftsfuehrer.agents.catch-up}") Duration catchUp,
             @Value("${geschaeftsfuehrer.agents.startup-delay}") Duration startupDelay,
             @Value("${geschaeftsfuehrer.agents.clock}") boolean ticking) {
@@ -57,7 +58,7 @@ public class AgentClock {
         this.watcher = watcher;
         this.sessions = sessions;
         this.clock = clock;
-        this.maxRunning = maxRunning;
+        this.limits = limits;
         this.catchUp = catchUp;
         this.readyAt = clock.instant().plus(startupDelay);
         this.ticking = ticking;
@@ -116,7 +117,7 @@ public class AgentClock {
 
     private void startWaiting() {
         Iterator<Long> next = waiting.iterator();
-        while (next.hasNext() && runs.running().size() < maxRunning) {
+        while (next.hasNext() && runs.running().size() < limits.atOnce()) {
             long agentId = next.next();
             next.remove();
             agents.agent(agentId).filter(Agent::enabled).ifPresent(this::start);

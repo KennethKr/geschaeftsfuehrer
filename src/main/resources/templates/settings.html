@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Settings · Geschäftsführer')}"></head>
+<body>
+<nav th:replace="~{layout :: nav('settings')}"></nav>
+<main>
+    <h1>Settings</h1>
+    <p class="hint">These apply to every project. A project's own settings are on its Settings tab.</p>
+
+    <h2>Runs at once</h2>
+    <div class="card">
+        <form class="line" method="post" th:action="@{/settings/runs-at-once}">
+            <label>Runs at once
+                <input name="runs" type="number" min="1" th:max="${most}" step="1" required style="width: 6rem"
+                       th:value="${runs}">
+            </label>
+            <button class="primary">Save</button>
+        </form>
+        <p class="problem" th:if="${problem}" th:text="${problem}">problem</p>
+        <p class="hint">How many agents may work at the same time, across every project. Every run draws on the
+            same Claude usage, so this is one number for all of them: an agent that is due while they are all
+            busy waits for one to finish. A run you start by hand always starts. A change counts from the next
+            time an agent is due.</p>
+    </div>
+</main>
+</body>
+</html>
