@@ -257,14 +257,29 @@
   Scene.prototype.place = function () {
     var scene = this, alive = {}, moved = false;
     this.floors.forEach(function (floor) {
-      var counts = {};
+      // Whoever stays in a room keeps its place there: nobody changes desks because a neighbour left.
+      var taken = {};
       floor.figures.forEach(function (figure) {
-        var index = counts[figure.room] = (counts[figure.room] === undefined ? 0 : counts[figure.room] + 1);
+        var walker = scene.walkers[figure.agentId];
+        if (walker && walker.place !== undefined && walker.figure.room === figure.room) {
+          (taken[figure.room] = taken[figure.room] || {})[walker.place] = true;
+        }
+      });
+      floor.figures.forEach(function (figure) {
         var walker = scene.walkers[figure.agentId] || (scene.walkers[figure.agentId] = new Walker(figure));
+        var stays = walker.place !== undefined && walker.figure.room === figure.room;
         moved = moved || walker.figure.room !== figure.room;
+        if (!stays) {
+          var room = taken[figure.room] = taken[figure.room] || {};
+          walker.place = 0;
+          while (room[walker.place]) {
+            walker.place++;
+          }
+          room[walker.place] = true;
+        }
         walker.figure = figure;
         walker.floor = floor;
-        walker.goTo(floor.layout.spot(figure, index, scene), floor.layout);
+        walker.goTo(floor.layout.spot(figure, walker.place, scene), floor.layout);
         alive[figure.agentId] = true;
       });
     });
@@ -436,10 +451,14 @@
     });
     // desks, each with whoever sits at it
     var working = figures.filter(function (figure) { return figure.room === "desks"; });
-    for (var desk = 0; desk < Math.max(this.desks, working.length); desk++) {
+    var highest = working.reduce(function (most, figure) {
+      var walker = scene.walkers[figure.agentId];
+      return Math.max(most, walker && walker.place !== undefined ? walker.place + 1 : 0);
+    }, 0);
+    for (var desk = 0; desk < Math.max(this.desks, highest); desk++) {
       var x = deskX(desk, this.desks), sitter = null;
       Object.keys(seated).forEach(function (id) {
-        if (Math.abs(seated[id].x - (x + 12)) < 2) {
+        if (seated[id].place === desk) {
           sitter = seated[id];
         }
       });
