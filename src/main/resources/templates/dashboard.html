@@ -13,6 +13,13 @@
         <div class="metric"><div class="label">Runs today</div><div class="value" th:text="${today}">0</div></div>
     </div>
 
+    <th:block th:if="${hasAgents}">
+        <h2>The building: every project is a floor</h2>
+        <div class="office" th:attr="data-building=@{/office}"><canvas></canvas></div>
+        <script th:src="@{/office/sprites.js}"></script>
+        <script th:src="@{/office/office.js}"></script>
+    </th:block>
+
     <p class="empty" th:unless="${hasProjects}">Nothing is set up yet.
         <a th:href="@{/projects}">Add a project</a> to get started.</p>
 

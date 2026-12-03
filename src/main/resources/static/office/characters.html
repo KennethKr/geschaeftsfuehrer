@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Characters · Geschäftsführer</title>
+    <link rel="stylesheet" href="../app.css">
+    <style>
+        canvas { image-rendering: pixelated; display: block; border-radius: 12px; max-width: 100%; }
+    </style>
+</head>
+<body>
+<main>
+    <h1>The office's figures</h1>
+    <p class="hint">Every pose of the one figure, coloured for a few agents by their names. The last column moves.</p>
+    <canvas id="sheet" width="1080" height="700" aria-label="Five agents, each drawn standing, walking, typing, asleep and slumped"></canvas>
+</main>
+<script src="sprites.js"></script>
+<script>
+    (function () {
+        var sprites = Office.sprites, canvas = document.getElementById("sheet"), context = canvas.getContext("2d");
+        var agents = ["Triage", "Developer", "Reviewer", "Security sweep", "Grill"];
+        var poses = [["front", "Standing"], ["frontWalk1", "Walking"], ["side", "Sideways"], ["sideWalk1", "Stride"],
+            ["back", "From behind"], ["type1", "Typing"], ["asleep", "Asleep"], ["slumped", "Gave up"]];
+        var loops = [["sideWalk1", "side", "sideWalk2", "side"], ["frontWalk1", "front", "frontWalk2", "front"]];
+        var scale = 4, cell = 108, left = 150, top = 56, tick = 0;
+        function paint() {
+            context.fillStyle = "#e9e4d8";
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.fillStyle = "#5c5b56";
+            context.font = "13px system-ui, sans-serif";
+            poses.forEach(function (pose, column) { context.fillText(pose[1], left + column * cell, 30); });
+            context.fillText("Moving", left + poses.length * cell, 30);
+            agents.forEach(function (agent, row) {
+                var palette = sprites.paletteFor(agent), y = top + row * 126;
+                context.fillStyle = "#1b1b1a";
+                context.fillText(agent, 24, y + 56);
+                poses.forEach(function (pose, column) {
+                    sprites.draw(context, pose[0], left + column * cell, y, scale, palette, false);
+                });
+                var loop = loops[row % loops.length];
+                sprites.draw(context, loop[tick % loop.length], left + poses.length * cell, y, scale, palette, row % 4 > 1);
+            });
+        }
+        paint();
+        setInterval(function () { tick++; paint(); }, 180);
+    })();
+</script>
+</body>
+</html>

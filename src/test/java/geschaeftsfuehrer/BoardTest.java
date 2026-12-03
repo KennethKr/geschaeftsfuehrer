@@ -29,6 +29,9 @@ class BoardTest extends AppTestBase {
     @Autowired
     AgentClock clock;
 
+    @Autowired
+    geschaeftsfuehrer.web.OfficeFeed officeFeed;
+
     String project;
     String agents;
     long skill;
@@ -517,6 +520,179 @@ class BoardTest extends AppTestBase {
         post(agents, "name", "Sweep", "skill", "" + skill, "kind", "schedule", "cron", "@daily", "remembers", "true",
                 "repo", "" + jdbc.sql("select id from repo").query(Long.class).single());
         assertThat(jdbc.sql("select remembers from agent where name = 'Sweep'").query(Integer.class).single()).isZero();
+    }
+
+    // --- The office: who is in which room ---
+
+    @Test
+    void anAgentWithNothingToDoStandsAtTheBoardByItsColumn() {
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+
+        assertThat(office()).contains("\"name\":\"Triage\"").contains("\"room\":\"board\"")
+                .contains("\"column\":\"Ready\"").contains("\"note\":\"Watching the board.\"")
+                .contains("\"url\":\"/agents/" + agentId("Triage") + "\"").contains("\"desks\":2");
+    }
+
+    @Test
+    void aScheduledAgentSleepsUntilItsTimeAndASwitchedOffOneSleepsToo() {
+        post(agents, "name", "Sweep", "skill", "" + skill, "kind", "schedule", "cron", "0 6 * * 1",
+                "repo", "" + jdbc.sql("select id from repo").query(Long.class).single());
+        agentOn("Triage", "Ready");
+        post("/agents/" + agentId("Triage") + "/enabled", "enabled", "false");
+
+        assertThat(figure("Sweep")).contains("\"room\":\"bedroom\"").contains("\"note\":\"Next: Monday");
+        assertThat(figure("Triage")).contains("\"room\":\"bedroom\"").contains("\"note\":\"Switched off.\"");
+    }
+
+    @Test
+    void anAgentThatGaveUpIsInTheSickBayWithTheReason() {
+        agentOn("Triage", "Ready");
+        jdbc.sql("update agent set enabled = 0, failures = 3, disabled_reason = 'Switched off after 3 failures in a row.'").update();
+
+        assertThat(figure("Triage")).contains("\"room\":\"sickbay\"")
+                .contains("\"note\":\"Switched off after 3 failures in a row.\"");
+    }
+
+    @Test
+    void anAgentWhoseBoardCannotBeReadIsInTheSickBayToo() {
+        agentOn("Triage", "Ready");
+        GITHUB.respond("POST", "/graphql", 502, Map.of(), "{}");
+        clock.tick(t0);
+
+        assertThat(figure("Triage")).contains("\"room\":\"sickbay\"").contains("Could not read the board.");
+    }
+
+    @Test
+    void anAgentThatHasBeenWokenButNotStartedHasACoffee() {
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+
+        assertThat(figure("Triage")).contains("\"room\":\"coffee\"").contains("\"note\":\"About to run on #42.\"");
+    }
+
+    @Test
+    void aWorkingAgentIsAtADeskWithItsIssueAndTheLatestLineOfItsLog() throws Exception {
+        eagerAgentOn("Developer", "Ready");
+        DOCKER.reset();
+        DOCKER.agent("echo '{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Writing a failing test first.\"}]}}'; "
+                + UNTIL_RELEASED + "; echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"Status: done\"}'");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        long run = jdbc.sql("select id from run").query(Long.class).single();
+
+        eventually(() -> assertThat(figure("Developer")).contains("\"room\":\"desks\"").contains("\"runId\":" + run)
+                .contains("\"issue\":42").contains("\"bubble\":\"Writing a failing test first.\"")
+                .contains("\"url\":\"/runs/" + run + "\""));
+
+        DOCKER.flag("go");
+        awaitRuns();
+        assertThat(figure("Developer")).contains("\"room\":\"board\"").contains("\"runId\":null");
+    }
+
+    @Test
+    void anAgentThatJustMovedAnIssueOnIsSeenHandingItOver() throws Exception {
+        developerAndReviewer();
+        place(42, "In progress", t0.minusHours(1));
+        clock.tick(t0);
+        endingWith("Status: done");
+        post("/agents/" + agentId("Developer") + "/run", "issue", "#42");
+        awaitRuns();
+
+        eventually(() -> assertThat(office()).contains("\"handOvers\":[{")
+                .contains("\"agentId\":" + agentId("Developer")).contains("\"issue\":42").contains("\"column\":\"In review\""));
+
+        jdbc.sql("update event set seen_at = '2020-01-01T00:00:00Z'").update();
+        assertThat(office()).contains("\"handOvers\":[]");
+    }
+
+    @Test
+    void aMoveThatWasRefusedIsNotAHandOver() throws Exception {
+        developerAndReviewer();
+        place(42, "In progress", t0.minusHours(1));
+        clock.tick(t0);
+        long repo = jdbc.sql("select id from repo").query(Long.class).single();
+        jdbc.sql("insert into issue_hops (repo_id, issue_number, hops) values (?, 42, 6)").param(repo).update();
+        endingWith("Status: done");
+        post("/agents/" + agentId("Developer") + "/run", "issue", "#42");
+        awaitRuns();
+
+        eventually(() -> assertThat(get(project + "/activity").body()).contains("Not moved"));
+        assertThat(office()).contains("\"handOvers\":[]");
+    }
+
+    @Test
+    void theWallBoardIsTheRealBoardWithItsCardsAndTheAgentOnEachColumn() {
+        place(43, "Ready", t0.minusHours(1));
+        agentOn("Triage", "Ready");
+
+        String board = get(project + "/office/board").body();
+
+        assertThat(board).contains("\"name\":\"Backlog\"").contains("\"name\":\"Ready\",\"agent\":\"Triage\"")
+                .contains("\"label\":\"#43\"").contains("\"label\":\"#42\"");
+        assertThat(board.indexOf("\"Backlog\"")).isLessThan(board.indexOf("\"Ready\"")).isLessThan(board.indexOf("\"Done\""));
+    }
+
+    @Test
+    void aProjectWithoutABoardOrWithOneThatCannotBeReadHasAnEmptyWall() {
+        GITHUB.respond("POST", "/graphql", 502, Map.of(), "{}");
+        assertThat(get(project + "/office/board").body()).isEqualTo("[]");
+
+        jdbc.sql("update project set board_url = null").update();
+        assertThat(get(project + "/office/board").body()).isEqualTo("[]");
+    }
+
+    @Test
+    void theFeedSaysWhoIsWhereStraightAwayAndAgainWhenItChanges() throws Exception {
+        agentOn("Triage", "Ready");
+        var lines = http.send(request(project + "/office/feed").build(),
+                java.net.http.HttpResponse.BodyHandlers.ofLines()).body().iterator();
+
+        assertThat(lines.next()).isEqualTo("event:figures");
+        assertThat(lines.next()).startsWith("data:").contains("\"room\":\"board\"");
+
+        post("/agents/" + agentId("Triage") + "/enabled", "enabled", "false");
+        officeFeed.look();
+
+        String next = "";
+        while (!next.startsWith("data:")) {
+            next = lines.next();
+        }
+        assertThat(next).contains("\"room\":\"bedroom\"");
+    }
+
+    @Test
+    void theOfficeIsAViewOfTheOverviewAndAPageOfItsOwn() {
+        agentOn("Triage", "Ready");
+
+        assertThat(get(project).body()).contains("data-office=\"" + project + "/office\"")
+                .contains(">Board<").contains(">Office<").contains("/office/office.js");
+        HttpResponse<String> page = get(project + "/office");
+        assertThat(page.statusCode()).isEqualTo(200);
+        assertThat(page.body()).contains("<canvas").contains("data-office=\"" + project + "/office\"")
+                .contains("/office/sprites.js").contains("/office/office.js")
+                // without the drawing, the same facts as words
+                .contains("Triage").contains("At the board");
+        assertThat(get("/projects/999/office").statusCode()).isEqualTo(404);
+        assertThat(get("/projects/999/office/figures").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void theDashboardShowsEveryProjectAsAFloorOfOneBuilding() {
+        agentOn("Triage", "Ready");
+
+        assertThat(get("/office/floors").body()).contains("\"project\":\"octocat/Hello-World\"")
+                .contains("\"url\":\"" + project + "/office\"").contains("\"name\":\"Triage\"").contains("\"room\":\"board\"");
+        assertThat(get("/").body()).contains("data-building=\"/office\"").contains("/office/office.js");
+    }
+
+    @Test
+    void aDashboardWithoutAgentsHasNoBuilding() {
+        assertThat(get("/").body()).doesNotContain("data-building");
+        assertThat(get("/office/floors").body()).isEqualTo("[]");
     }
 
     // --- Noticing ---
@@ -1316,6 +1492,19 @@ class BoardTest extends AppTestBase {
     private List<String> reactions() {
         return GITHUB.requests().stream().filter(request -> request.path().endsWith("/reactions"))
                 .map(request -> request.path() + " " + request.body()).toList();
+    }
+
+    /** Who is where in this project's office, as the page is told. */
+    private String office() {
+        return get(project + "/office/figures").body();
+    }
+
+    /** The part of the office's answer that is about one agent. */
+    private String figure(String name) {
+        String all = office();
+        int from = all.indexOf("{\"agentId\":" + agentId(name) + ",");
+        assertThat(from).as(all).isNotNegative();
+        return all.substring(from, all.indexOf('}', from) + 1);
     }
 
     private long agentId(String name) {

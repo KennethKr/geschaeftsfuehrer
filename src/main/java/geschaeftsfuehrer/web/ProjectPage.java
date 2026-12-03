@@ -111,6 +111,15 @@ public class ProjectPage {
         }
     }
 
+    /** The board's columns with their cards, as read from GitHub now; empty when there is no board to read. */
+    List<Column> wall(Project project) {
+        return Optional.ofNullable(project.boardUrl()).flatMap(BoardRef::parse)
+                .map(ref -> identity.clientFor(project).board(ref))
+                .filter(read -> read instanceof GitHubResult.Ok<Board>)
+                .map(read -> columns(project, ((GitHubResult.Ok<Board>) read).value()))
+                .orElse(List.of());
+    }
+
     private List<Column> columns(Project project, Board now) {
         Map<String, Long> repoIds = new java.util.HashMap<>();
         projects.reposOf(project.id()).forEach(repo -> repoIds.put(repo.fullName().toLowerCase(), repo.id()));

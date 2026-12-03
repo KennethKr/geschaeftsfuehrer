@@ -6,7 +6,7 @@ Local daemon with a web UI that schedules and runs Claude Code skills against Gi
 
 - Java 21+, Spring Boot, Maven. One runnable jar.
 - SQLite in a single file under `data/`. Schema changes go through Flyway migrations, never by hand.
-- UI: server-rendered Thymeleaf templates with htmx; Alpine.js only for small client-side widgets. No separate frontend build unless the brief changes.
+- UI: server-rendered Thymeleaf templates with htmx; Alpine.js only for small client-side widgets. No separate frontend build unless the brief changes. The one exception is the office (`static/office/`): a self-contained canvas script, still with no build step. It only draws; who is in which room is decided in `web/Office.java` and tested there.
 - Live updates and run logs: server-sent events.
 - Agents run as `docker run` containers with the Claude CLI in headless mode. The daemon reads the CLI's JSON event stream.
 - Run logs are files under `data/runs/`; the database stores only their paths.

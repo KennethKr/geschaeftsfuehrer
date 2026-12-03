@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Office · ' + ${project.name()} + ' · Geschäftsführer')}"></head>
+<body>
+<main class="wide">
+    <div class="page-head">
+        <div class="grow">
+            <div class="crumb"><a th:href="@{/projects}">Projects</a> /
+                <a th:href="@{/projects/{id}(id=${project.id()})}" th:text="${project.name()}">project</a> /</div>
+            <h1>The office</h1>
+        </div>
+    </div>
+    <div class="office" th:attr="data-office=@{/projects/{id}/office(id=${project.id()})}"><canvas></canvas></div>
+
+    <!-- The same facts as words, for when the drawing cannot be seen or scripts are off. -->
+    <h2>Who is where</h2>
+    <p class="empty" th:if="${scene.figures().isEmpty()}">This project has no agents yet.</p>
+    <ul class="list" th:unless="${scene.figures().isEmpty()}">
+        <li th:each="figure : ${scene.figures()}">
+            <div class="grow">
+                <a class="title" th:href="${figure.url()}" th:text="${figure.name()}">agent</a>
+                <span class="sub" th:switch="${figure.room()}">
+                    <th:block th:case="'bedroom'">In bed</th:block>
+                    <th:block th:case="'desks'">At a desk</th:block>
+                    <th:block th:case="'coffee'">Having a coffee</th:block>
+                    <th:block th:case="'sickbay'">In the sick bay</th:block>
+                    <th:block th:case="*">At the board</th:block>
+                </span>
+            </div>
+            <span class="sub" th:text="${figure.bubble()} ?: ${figure.note()}">note</span>
+        </li>
+    </ul>
+</main>
+<script th:src="@{/office/sprites.js}"></script>
+<script th:src="@{/office/office.js}"></script>
+</body>
+</html>

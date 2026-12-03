@@ -77,6 +77,17 @@ main { max-width: 60rem; margin: 0 auto; padding: 24px 24px 64px; }
 .tabs a:hover { text-decoration: none; color: var(--text); }
 .tabs a.on { color: var(--text); font-weight: 600; border-bottom-color: var(--text); }
 
+/* --- The office: a pixel-art drawing, scaled by whole numbers so it stays crisp --- */
+
+main.wide { max-width: 78rem; }
+.office { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.office canvas { display: block; margin: 0 auto; image-rendering: pixelated; border-radius: var(--radius); }
+.views-head { margin-top: 28px; }
+.views-head h2 { margin: 0; }
+.views { display: flex; align-items: center; gap: 2px; }
+.views button.on { background: var(--sunken); color: var(--text); font-weight: 600; }
+.views a.quiet { color: var(--text-2); font-size: 14px; padding: 4px 8px; }
+
 /* --- Text helpers --- */
 
 .muted, .hint { color: var(--text-3); font-size: 13px; }

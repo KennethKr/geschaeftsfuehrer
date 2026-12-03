@@ -142,6 +142,25 @@ public class BoardStore {
         outcome(eventId, agent.name() + " starts as soon as there is a free slot.");
     }
 
+    /**
+     * An agent moved an issue on a moment ago.
+     *
+     * @param column the column the issue is in now
+     */
+    public record HandOver(long id, long agentId, int issue, String column) {}
+
+    /** The moves agents made in a project since a moment, given as an ISO instant, oldest first. */
+    public List<HandOver> handOvers(long projectId, String since) {
+        return jdbc.sql("select event.id, run.agent_id, event.issue_number as issue, board_item.column_name as \"column\""
+                        + " from event join run on event.source = 'run-' || run.id"
+                        + " join board_item on board_item.project_id = event.project_id"
+                        + " and board_item.repo_id = event.repo_id and board_item.issue_number = event.issue_number"
+                        + " where event.project_id = ? and event.kind = 'moved' and event.seen_at >= ?"
+                        + " and run.agent_id is not null and event.outcome <> ''"
+                        + " and event.outcome not like 'Not moved%' order by event.id")
+                .params(projectId, since).query(HandOver.class).list();
+    }
+
     /** Every wake, the one that has waited longest first. */
     public List<Wake> wakes() {
         return jdbc.sql("select issue_wake.repo_id, repo.owner || '/' || repo.name as repo, issue_wake.issue_number,"

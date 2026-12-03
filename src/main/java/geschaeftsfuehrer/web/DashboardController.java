@@ -40,10 +40,11 @@ public class DashboardController {
     private final BoardWatcher watcher;
     private final AgentClock agentClock;
     private final Clock clock;
+    private final Office office;
     private final int maxHops;
 
     DashboardController(RunStore runs, AgentStore agents, BoardStore board, ProjectStore projects,
-            BoardWatcher watcher, AgentClock agentClock, Clock clock,
+            BoardWatcher watcher, AgentClock agentClock, Clock clock, Office office,
             @Value("${geschaeftsfuehrer.agents.max-hops}") int maxHops) {
         this.runs = runs;
         this.agents = agents;
@@ -52,6 +53,7 @@ public class DashboardController {
         this.watcher = watcher;
         this.agentClock = agentClock;
         this.clock = clock;
+        this.office = office;
         this.maxHops = maxHops;
     }
 
@@ -67,6 +69,7 @@ public class DashboardController {
         model.addAttribute("today", runs.startedSince(
                 LocalDate.now(clock).atStartOfDay(clock.getZone()).toInstant().toString()));
         model.addAttribute("hasProjects", !projects.projects().isEmpty());
+        model.addAttribute("hasAgents", !office.floors().isEmpty());
         return "dashboard";
     }
 

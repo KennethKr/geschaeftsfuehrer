@@ -16,6 +16,10 @@ Status: slices 1 to 7 are built: projects, repos, skills, runs, jobs, agents, an
 | ![The dashboard: what is running, waiting and done across every project](docs/img/dashboard.png) | ![One run: what it worked on, what it concluded, and its log](docs/img/run.png) |
 | The dashboard, across every project | One run, from issue to pull request |
 
+![The office: each agent is a figure in the room its state puts it in](docs/img/office.png)
+
+Every project also has an **office**: its agents as little figures who sleep when they are off, stand at the board when they watch a column, sit at a desk when they work, and walk an issue over to the board when they hand it on. It updates as things happen.
+
 The screenshots show made-up data.
 
 ## Running

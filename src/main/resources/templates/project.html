@@ -6,10 +6,22 @@
 <main>
     <header th:replace="~{layout :: project(${project}, 'overview')}"></header>
 
-    <h2>The board, and who works on each column</h2>
-    <!-- The page never waits for GitHub: the board is fetched after the page has loaded. -->
-    <div th:attr="hx-get=@{/projects/{id}/board(id=${project.id()})}" hx-trigger="load" hx-swap="outerHTML">
-        <p class="empty">Reading the board…</p>
+    <div class="page-head views-head">
+        <h2 class="grow">The board, and who works on each column</h2>
+        <!-- Two views of the same thing. Without scripts the board shows, and the office is a link away. -->
+        <div class="views" data-views>
+            <button type="button" class="quiet on" data-view="board">Board</button><button type="button" class="quiet" data-view="office">Office</button>
+            <a class="quiet" th:href="@{/projects/{id}/office(id=${project.id()})}">Full screen</a>
+        </div>
+    </div>
+    <div data-view-of="board">
+        <!-- The page never waits for GitHub: the board is fetched after the page has loaded. -->
+        <div th:attr="hx-get=@{/projects/{id}/board(id=${project.id()})}" hx-trigger="load" hx-swap="outerHTML">
+            <p class="empty">Reading the board…</p>
+        </div>
+    </div>
+    <div data-view-of="office" hidden>
+        <div class="office" th:attr="data-office=@{/projects/{id}/office(id=${project.id()})}"><canvas></canvas></div>
     </div>
 
     <h2>Agents</h2>
@@ -32,6 +44,8 @@
         <th:block th:each="run : ${runs}"><li th:replace="~{layout :: run(${run})}"></li></th:block>
     </ul>
 </main>
+<script th:src="@{/office/sprites.js}"></script>
+<script th:src="@{/office/office.js}"></script>
 
 <div th:remove="all">
     <div th:fragment="board">
