@@ -97,6 +97,8 @@ Any other image works too, as long as it is Debian or Ubuntu based. Alpine image
 
 ## Agents
 
+At most two agents work at once across every project, since they all draw on the same Claude usage. Change the number under **Settings** in the top bar; a project can have a lower cap of its own on its Settings tab. A run you start by hand always starts.
+
 An agent is a skill put to work in a project. Open a project and follow "Agents".
 
 - **On a schedule:** pick a skill, a repo and a cron expression such as `0 6 * * 1` (Mondays at 06:00, this Mac's time). The agent runs as a job and raises issues for what it finds. At most two runs go at once; the rest wait their turn. An agent that fails three times in a row switches itself off and says why.

@@ -23,6 +23,7 @@ import geschaeftsfuehrer.github.model.RepoRef;
 import geschaeftsfuehrer.project.GitHubIdentity;
 import geschaeftsfuehrer.project.Project;
 import geschaeftsfuehrer.run.DockerSandbox;
+import geschaeftsfuehrer.run.RunLimits;
 import geschaeftsfuehrer.project.BaseImages;
 import geschaeftsfuehrer.project.ProjectStore;
 import geschaeftsfuehrer.project.Repo;
@@ -47,8 +48,11 @@ public class ProjectController {
     private final GitHubIdentity identity;
     private final ProjectPage page;
     private final DockerSandbox sandbox;
+    private final RunLimits limits;
 
-    ProjectController(ProjectStore store, GitHubIdentity identity, ProjectPage page, DockerSandbox sandbox) {
+    ProjectController(ProjectStore store, GitHubIdentity identity, ProjectPage page, DockerSandbox sandbox,
+            RunLimits limits) {
+        this.limits = limits;
         this.store = store;
         this.identity = identity;
         this.page = page;
@@ -153,6 +157,21 @@ public class ProjectController {
             return rejected(response, model, "boardProblem", problem, repos(project, model, false));
         }
         store.board(projectId, ref.get().url());
+        return toSettings(project);
+    }
+
+    /** Gives the project a cap of its own on runs at once. Blank takes it away, leaving the overall cap. */
+    @PostMapping("/projects/{projectId}/runs-at-once")
+    String runsAtOnce(@PathVariable long projectId, @RequestParam String runs, Model model,
+            HttpServletResponse response) {
+        Project project = existing(store.project(projectId));
+        Optional<Integer> allowed = RunLimits.allowed(runs);
+        if (!runs.isBlank() && allowed.isEmpty()) {
+            return rejected(response, model, "runsProblem",
+                    "Enter a whole number from 1 to " + RunLimits.MOST + ", or leave it empty.",
+                    repos(project, model, false));
+        }
+        limits.inProject(projectId, allowed.orElse(null));
         return toSettings(project);
     }
 

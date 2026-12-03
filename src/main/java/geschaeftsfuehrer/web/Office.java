@@ -47,7 +47,7 @@ public class Office {
             Integer issue, String bubble, String url) {}
 
     /**
-     * @param desks how many runs may go at once across every project: the office has that many desks
+     * @param desks how many runs may go at once in this project: the office has that many desks
      */
     public record Scene(int desks, List<Figure> figures, List<BoardStore.HandOver> handOvers) {}
 
@@ -73,7 +73,7 @@ public class Office {
 
     public Scene of(long projectId) {
         String since = clock.instant().minus(HAND_OVER_SHOWN).truncatedTo(ChronoUnit.SECONDS).toString();
-        return new Scene(limits.atOnce(), figures(projectId), board.handOvers(projectId, since));
+        return new Scene(limits.desksIn(projectId), figures(projectId), board.handOvers(projectId, since));
     }
 
     /** Every project that has an agent, as a floor. */
@@ -85,7 +85,7 @@ public class Office {
     }
 
     private Floor floor(Project project, List<Figure> figures) {
-        return new Floor(project.id(), project.name(), "/projects/" + project.id() + "/office", limits.atOnce(),
+        return new Floor(project.id(), project.name(), "/projects/" + project.id() + "/office", limits.desksIn(project.id()),
                 figures);
     }
 

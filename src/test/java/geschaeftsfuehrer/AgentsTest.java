@@ -368,6 +368,50 @@ class AgentsTest extends AppTestBase {
     }
 
     @Test
+    void aProjectsOwnCapHoldsItsAgentsBackBelowTheOverallCap() throws Exception {
+        post(project + "/runs-at-once", "runs", "1");
+        DOCKER.agent(UNTIL_RELEASED);
+        createSweep("A", MONDAYS);
+        createSweep("B", MONDAYS);
+
+        clock.tick(monday);
+
+        eventually(() -> assertThat(count("run where status = 'running'")).isEqualTo(1));
+        assertThat(get(agents).body()).containsOnlyOnce("Waiting for a free slot.");
+        clock.tick(monday.plusMinutes(1));
+        assertThat(count("run")).isEqualTo(1);
+
+        DOCKER.flag("go");
+        awaitRuns();
+        clock.tick(monday.plusMinutes(2));
+        awaitRuns();
+        assertThat(jdbc.sql("select agent_name from run order by id").query(String.class).list()).containsExactly("A", "B");
+    }
+
+    @Test
+    void aFullProjectDoesNotHoldBackAnAgentOfAnotherProject() throws Exception {
+        post(project + "/runs-at-once", "runs", "1");
+        jdbc.sql("insert into project (name) values ('Other')").update();
+        long other = jdbc.sql("select id from project where name = 'Other'").query(Long.class).single();
+        jdbc.sql("insert into project_repo (project_id, repo_id) values (?, ?)").params(other, repo).update();
+        DOCKER.agent(UNTIL_RELEASED);
+        createSweep("A", MONDAYS);
+        createSweep("B", MONDAYS);
+        post("/projects/" + other + "/agents", "name", "X", "skill", "" + skill, "kind", "schedule", "repo", "" + repo,
+                "cron", MONDAYS);
+
+        clock.tick(monday);
+
+        eventually(() -> assertThat(jdbc.sql("select agent_name from run where status = 'running' order by id")
+                .query(String.class).list()).containsExactly("A", "X"));
+        DOCKER.flag("go");
+        awaitRuns();
+        clock.tick(monday.plusMinutes(1));
+        awaitRuns();
+        assertThat(count("run")).isEqualTo(3);
+    }
+
+    @Test
     void runNowIgnoresTheCap() throws Exception {
         DOCKER.agent(UNTIL_RELEASED);
         createSweep("A", MONDAYS);

@@ -117,10 +117,17 @@ public class AgentClock {
 
     private void startWaiting() {
         Iterator<Long> next = waiting.iterator();
-        while (next.hasNext() && runs.running().size() < limits.atOnce()) {
-            long agentId = next.next();
-            next.remove();
-            agents.agent(agentId).filter(Agent::enabled).ifPresent(this::start);
+        while (next.hasNext()) {
+            Optional<Agent> agent = agents.agent(next.next()).filter(Agent::enabled);
+            RunLimits.Room room = agent.map(due -> limits.roomIn(due.projectId())).orElse(RunLimits.Room.FREE);
+            if (room == RunLimits.Room.ALL_BUSY) {
+                return;
+            }
+            // An agent whose own project is full keeps its place in line; those behind it may still start.
+            if (room == RunLimits.Room.FREE) {
+                next.remove();
+                agent.ifPresent(this::start);
+            }
         }
     }
 

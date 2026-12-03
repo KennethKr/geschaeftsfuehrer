@@ -51,9 +51,12 @@ public class ProjectPage {
     private final AgentRows agentRows;
     private final AgentStore agents;
     private final BoardStore board;
+    private final geschaeftsfuehrer.run.RunLimits limits;
 
     ProjectPage(ProjectStore projects, SkillStore skills, RunStore runs, GitHubAppStore apps,
-            GitHubIdentity identity, AgentRows agentRows, AgentStore agents, BoardStore board) {
+            GitHubIdentity identity, AgentRows agentRows, AgentStore agents, BoardStore board,
+            geschaeftsfuehrer.run.RunLimits limits) {
+        this.limits = limits;
         this.projects = projects;
         this.skills = skills;
         this.runs = runs;
@@ -87,6 +90,8 @@ public class ProjectPage {
         model.addAttribute("project", project);
         model.addAttribute("repos", repos);
         model.addAttribute("defaultBase", geschaeftsfuehrer.run.DockerSandbox.DEFAULT_BASE);
+        model.addAttribute("projectRuns", limits.inProject(project.id()).orElse(null));
+        model.addAttribute("overallRuns", limits.atOnce());
         model.addAttribute("actsAs", identity.describe(project, repos));
         model.addAttribute("owners", repos.stream().map(Repo::owner).distinct()
                 .map(owner -> new Owner(owner, apps.forOwner(owner).orElse(null))).toList());

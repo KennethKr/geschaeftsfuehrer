@@ -54,6 +54,21 @@
         </ul>
     </div>
 
+    <h2>Runs at once in this project</h2>
+    <div class="card">
+        <form class="line" method="post" th:action="@{/projects/{id}/runs-at-once(id=${project.id()})}">
+            <label>Runs at once in this project
+                <input name="runs" th:value="${projectRuns}" inputmode="numeric" autocomplete="off"
+                       placeholder="no limit of its own" style="width: 12rem">
+            </label>
+            <button>Set</button>
+        </form>
+        <p class="problem" th:if="${runsProblem}" th:text="${runsProblem}">problem</p>
+        <p class="hint">How many of this project's agents may work at the same time. Empty means the project has
+            no limit of its own. Either way it never gets more than the overall cap, which is
+            <a th:href="@{/settings}" th:text="${overallRuns}">2</a> for every project together.</p>
+    </div>
+
     <h2>Board</h2>
     <div class="card">
         <form class="line" method="post" th:action="@{/projects/{id}/board(id=${project.id()})}">

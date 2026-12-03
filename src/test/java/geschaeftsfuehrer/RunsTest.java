@@ -942,6 +942,40 @@ class RunsTest extends AppTestBase {
         assertThat(post(project + "/repos/999/rebuild").statusCode()).isEqualTo(404);
     }
 
+    // --- A project's own cap ---
+
+    @Test
+    void aProjectCanHaveItsOwnCapOnRunsAtOnceAndGiveItUpAgain() {
+        assertThat(get(project + "/settings").body()).contains("Runs at once in this project")
+                .contains("name=\"runs\"").contains("placeholder=\"no limit of its own\"");
+
+        HttpResponse<String> set = post(project + "/runs-at-once", "runs", " 1 ");
+
+        assertThat(set.statusCode()).isEqualTo(200);
+        assertThat(set.uri().getPath()).isEqualTo(project + "/settings");
+        assertThat(set.body()).contains("name=\"runs\" value=\"1\"");
+        assertThat(jdbc.sql("select runs_at_once from project").query(Integer.class).single()).isEqualTo(1);
+
+        post(project + "/runs-at-once", "runs", "  ");
+
+        assertThat(jdbc.sql("select runs_at_once from project").query(Integer.class).optional()).isEmpty();
+        assertThat(get(project + "/settings").body()).doesNotContain("name=\"runs\" value=\"1\"");
+    }
+
+    @Test
+    void aProjectsCapThatIsNotAWholeNumberInRangeIsRefused() {
+        post(project + "/runs-at-once", "runs", "2");
+
+        for (String bad : new String[] {"0", "21", "-1", "two", "1.5"}) {
+            HttpResponse<String> refused = post(project + "/runs-at-once", "runs", bad);
+
+            assertThat(refused.statusCode()).as(bad).isEqualTo(422);
+            assertThat(refused.body()).as(bad).contains("Enter a whole number from 1 to 20, or leave it empty.");
+        }
+        assertThat(jdbc.sql("select runs_at_once from project").query(Integer.class).single()).isEqualTo(2);
+        assertThat(post("/projects/999/runs-at-once", "runs", "1").statusCode()).isEqualTo(404);
+    }
+
     // --- Helpers ---
 
     private HttpResponse<String> start(String issue) {

@@ -220,12 +220,17 @@ public class BoardWatcher {
                         : "Nothing started: the issue left the column.");
             } else if (runs.activeOn(wake.repoId(), wake.issueNumber())) {
                 board.outcome(wake.eventId(), agent.get().name() + " starts again when its current run ends.");
-            } else if (runs.running().size() >= limits.atOnce()) {
-                board.outcome(wake.eventId(), agent.get().name() + " is waiting for a free slot.");
+            } else if (room(agent.get()) != RunLimits.Room.FREE) {
+                board.outcome(wake.eventId(), agent.get().name() + " is waiting for a free slot"
+                        + (room(agent.get()) == RunLimits.Room.PROJECT_BUSY ? " in this project." : "."));
             } else {
                 start(wake, agent.get());
             }
         }
+    }
+
+    private RunLimits.Room room(Agent agent) {
+        return limits.roomIn(agent.projectId());
     }
 
     private void start(BoardStore.Wake wake, Agent agent) {

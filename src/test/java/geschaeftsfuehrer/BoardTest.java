@@ -1076,6 +1076,38 @@ class BoardTest extends AppTestBase {
         awaitRuns();
     }
 
+    @Test
+    void aProjectsOwnCapHoldsItsColumnAgentsBackAndTheTrailSaysWhy() throws Exception {
+        post(project + "/runs-at-once", "runs", "1");
+        DOCKER.agent(UNTIL_RELEASED);
+        agentOn("Triage", "Ready");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+        place(43, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+
+        clock.tick(t0.plusMinutes(3).plusSeconds(1));
+
+        eventually(() -> assertThat(count("run where status = 'running'")).isEqualTo(1));
+        assertThat(get(project + "/activity").body())
+                .containsOnlyOnce("Triage is waiting for a free slot in this project.");
+        assertThat(office()).contains("\"desks\":1");
+
+        DOCKER.flag("go");
+        awaitRuns();
+        clock.tick(t0.plusMinutes(4));
+        awaitRuns();
+        assertThat(count("run")).isEqualTo(2);
+    }
+
+    @Test
+    void aProjectsCapAboveTheOverallOneGivesItNoMoreDesksThanThereAre() {
+        post(project + "/runs-at-once", "runs", "5");
+        agentOn("Triage", "Ready");
+
+        assertThat(office()).contains("\"desks\":2");
+    }
+
     // --- Quiet start, catching up, and age ---
 
     @Test
