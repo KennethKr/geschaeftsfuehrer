@@ -9,16 +9,16 @@ A local web UI and daemon for managing, scheduling and running Claude Code skill
 
 Status: slices 1 to 7 are built: projects, repos, skills, runs, jobs, agents, and the board watcher that makes column agents react by themselves. Agents work in any language a Docker image exists for: see [a base image per repo](#any-language-a-base-image-per-repo).
 
+![The office: a Developer finishes an issue and walks it to the board, and the Reviewer sits down to review it](docs/img/office.gif)
+
+Every project has an **office**: its agents as little figures who sleep when they are off, stand at the board when they watch a column, sit at a desk when they work, and walk an issue over to the board when they hand it on. It moves as things happen.
+
 ![A project's board, with the agent on each column and the issue one of them is working on](docs/img/board.png)
 
 | | |
 |---|---|
 | ![The dashboard: what is running, waiting and done across every project](docs/img/dashboard.png) | ![One run: what it worked on, what it concluded, and its log](docs/img/run.png) |
 | The dashboard, across every project | One run, from issue to pull request |
-
-![The office: each agent is a figure in the room its state puts it in](docs/img/office.png)
-
-Every project also has an **office**: its agents as little figures who sleep when they are off, stand at the board when they watch a column, sit at a desk when they work, and walk an issue over to the board when they hand it on. It updates as things happen.
 
 The screenshots show made-up data.
 
