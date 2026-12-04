@@ -25,6 +25,7 @@ import geschaeftsfuehrer.github.model.Issue;
 import geschaeftsfuehrer.github.model.IssueComment;
 import geschaeftsfuehrer.github.model.IssueDraft;
 import geschaeftsfuehrer.github.model.PullRequestDraft;
+import geschaeftsfuehrer.github.model.Raised;
 import geschaeftsfuehrer.github.model.RepoComment;
 import geschaeftsfuehrer.github.model.RepoRef;
 
@@ -332,6 +333,36 @@ class RestGitHubClientTest {
     }
 
     @Test
+    void anIssueGitHubGivesNoNameForCanStillBeLinkedTo() {
+        github.respond("POST", REPO + "/issues", 201, Map.of(), "{\"html_url\": \"https://github.com/o/r/issues/1\"}");
+
+        assertThat(client.createIssue(HELLO, new IssueDraft("T", "B", List.of())))
+                .isEqualTo(new Ok<>(new Raised("https://github.com/o/r/issues/1", null)));
+    }
+
+    @Test
+    void putsAnIssueOnABoardAndAnswersWithItsCard() {
+        github.respond("POST", "/graphql", 200, Map.of(),
+                "{\"data\": {\"addProjectV2ItemById\": {\"item\": {\"id\": \"PVTI_new\"}}}}");
+        Board board = new Board("PVT_1", "F_status", List.of(new Board.Column("o1", "Backlog")), List.of());
+
+        assertThat(client.addToBoard(BOARD, board, "I_node50")).isEqualTo(new Ok<>("PVTI_new"));
+        GitHubStub.Request sent = github.requests().get(0);
+        assertThat(sent.authorization()).isEqualTo(AUTH);
+        assertThat(sent.body()).contains("addProjectV2ItemById").contains("\"board\":\"PVT_1\"")
+                .contains("\"content\":\"I_node50\"");
+    }
+
+    @Test
+    void anIssueThatMayNotBePutOnTheBoardIsAFailure() {
+        github.respond("POST", "/graphql", 200, Map.of(),
+                "{\"data\": {\"addProjectV2ItemById\": null}, \"errors\": [{\"type\": \"FORBIDDEN\"}]}");
+        Board board = new Board("PVT_1", "F_status", List.of(), List.of());
+
+        assertThat(client.addToBoard(BOARD, board, "I_node50")).isEqualTo(failed(Failure.UNAUTHORISED));
+    }
+
+    @Test
     void opensAPullRequestAndAnswersWithItsUrl() {
         github.respond("POST", REPO + "/pulls", 201, Map.of(),
                 "{\"number\": 43, \"html_url\": \"https://github.com/octocat/Hello-World/pull/43\"}");
@@ -400,12 +431,12 @@ class RestGitHubClientTest {
     @Test
     void opensAnIssueWithLabelsAndAnswersWithItsUrl() {
         github.respond("POST", REPO + "/issues", 201, Map.of(),
-                "{\"number\": 50, \"html_url\": \"https://github.com/octocat/Hello-World/issues/50\"}");
+                "{\"number\": 50, \"node_id\": \"I_node50\", \"html_url\": \"https://github.com/octocat/Hello-World/issues/50\"}");
 
-        GitHubResult<String> opened = client.createIssue(HELLO,
+        GitHubResult<Raised> opened = client.createIssue(HELLO,
                 new IssueDraft("SQL injection in search", "The `q` parameter…", List.of("geschaeftsfuehrer", "geschaeftsfuehrer:security-sweep")));
 
-        assertThat(opened).isEqualTo(new Ok<>("https://github.com/octocat/Hello-World/issues/50"));
+        assertThat(opened).isEqualTo(new Ok<>(new Raised("https://github.com/octocat/Hello-World/issues/50", "I_node50")));
         GitHubStub.Request sent = github.requests().get(0);
         assertThat(sent.method()).isEqualTo("POST");
         assertThat(sent.path()).isEqualTo(REPO + "/issues");

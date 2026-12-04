@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 import geschaeftsfuehrer.github.GitHubAppClient;
 import geschaeftsfuehrer.github.GitHubAppClient.InstallationToken;
 import geschaeftsfuehrer.github.GitHubClient;
+import geschaeftsfuehrer.github.model.BoardRef;
 import geschaeftsfuehrer.github.GitHubResult;
 import geschaeftsfuehrer.github.RestGitHubClient;
 import geschaeftsfuehrer.github.model.GitHubRepo;
@@ -67,10 +68,12 @@ public class GitHubIdentity {
     /** How a run of the project reaches GitHub for a repo of {@code owner}. */
     public Access accessFor(Project project, String owner) {
         Optional<App> app = project.usesApp() ? apps.forOwner(owner) : Optional.empty();
-        return app.map(bot -> new Access(clientFor(project), () -> appToken(owner), bot.bot(), bot.bot(), bot.email()))
+        BoardRef board = Optional.ofNullable(project.boardUrl()).flatMap(BoardRef::parse).orElse(null);
+        return app.map(bot -> new Access(clientFor(project), () -> appToken(owner), bot.bot(), bot.bot(), bot.email(),
+                        board))
                 .orElseGet(() -> new Access(clientFor(project), project.usesApp() ? Optional::empty : personalToken,
                         project.usesApp() ? "an app that is not set up for " + owner : "you, with your personal token",
-                        "Geschäftsführer", "geschaeftsfuehrer@users.noreply.github.com"));
+                        "Geschäftsführer", "geschaeftsfuehrer@users.noreply.github.com", board));
     }
 
     /** Who the project acts as, in words. */

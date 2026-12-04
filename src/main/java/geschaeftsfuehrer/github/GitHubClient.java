@@ -11,6 +11,7 @@ import geschaeftsfuehrer.github.model.Issue;
 import geschaeftsfuehrer.github.model.IssueComment;
 import geschaeftsfuehrer.github.model.IssueDraft;
 import geschaeftsfuehrer.github.model.PullRequestDraft;
+import geschaeftsfuehrer.github.model.Raised;
 import geschaeftsfuehrer.github.model.RepoComment;
 import geschaeftsfuehrer.github.model.RepoRef;
 
@@ -46,7 +47,10 @@ public interface GitHubClient {
     GitHubResult<Optional<String>> findOpenPullRequest(RepoRef ref, String branch);
 
     /** Opens an issue and answers with its URL. */
-    GitHubResult<String> createIssue(RepoRef ref, IssueDraft draft);
+    GitHubResult<Raised> createIssue(RepoRef ref, IssueDraft draft);
+
+    /** Puts an issue on a project board, by the name GitHub gave it when it was raised. Answers the card's id. */
+    GitHubResult<String> addToBoard(BoardRef ref, Board board, String issueNodeId);
 
     /**
      * The columns of a Projects board: the options of its Status field, in board order.

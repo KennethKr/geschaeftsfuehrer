@@ -39,6 +39,15 @@ final class BoardQueries {
             + " updateProjectV2ItemFieldValue(input: { projectId: $board, itemId: $item, fieldId: $field,"
             + " value: { singleSelectOptionId: $option } }) { projectV2Item { id } } }";
 
+    private static final String ADD = "mutation($board: ID!, $content: ID!) {"
+            + " addProjectV2ItemById(input: { projectId: $board, contentId: $content }) { item { id } } }";
+
+    /** Puts an issue on the board. Answers the id of its card, which has no column yet. */
+    GitHubResult<String> add(BoardRef ref, Board board, String issueNodeId) {
+        return graphql(ref.owner(), ADD, Map.of("board", board.id(), "content", issueNodeId), Failure.UNAUTHORISED,
+                new ParameterizedTypeReference<GraphQlJson<AddData>>() {}, AddData::itemId);
+    }
+
     /** A board's columns: the options of its Status field. */
     GitHubResult<List<String>> columns(BoardRef board) {
         return graphql(board.owner(), boardQuery(board, false), boardVariables(board, null), Failure.NOT_FOUND,
@@ -225,6 +234,20 @@ final class BoardQueries {
         String nextPage() {
             PageInfo page = items.pageInfo();
             return page != null && Boolean.TRUE.equals(page.hasNextPage()) ? page.endCursor() : null;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record AddData(@JsonProperty("addProjectV2ItemById") Added added) {
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        private record Added(AddedItem item) {}
+
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        private record AddedItem(String id) {}
+
+        Optional<String> itemId() {
+            return Optional.ofNullable(added).map(Added::item).map(AddedItem::id);
         }
     }
 

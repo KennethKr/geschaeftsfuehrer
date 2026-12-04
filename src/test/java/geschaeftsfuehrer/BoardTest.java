@@ -695,6 +695,43 @@ class BoardTest extends AppTestBase {
         assertThat(get("/office/floors").body()).isEqualTo("[]");
     }
 
+    // --- Issues a job raises ---
+
+    @Test
+    void anIssueAJobRaisesIsPutOnTheBoardInItsFirstColumn() throws Exception {
+        long run = aJobThatRaisesOneIssue("{\"data\": {\"addProjectV2ItemById\": {\"item\": {\"id\": \"PVTI_new\"}}}}");
+
+        List<String> sent = GITHUB.requests().stream().filter(request -> request.path().equals("/graphql"))
+                .map(GitHubStub.Request::body).toList();
+        assertThat(sent).anySatisfy(body -> assertThat(body).contains("addProjectV2ItemById")
+                .contains("\"board\":\"PVT_board7\"").contains("\"content\":\"I_new\""));
+        assertThat(sent).anySatisfy(body -> assertThat(body).contains("updateProjectV2ItemFieldValue")
+                .contains("\"item\":\"PVTI_new\"").contains("\"option\":\"opt_backlog\""));
+        assertThat(get("/runs/" + run).body()).contains("Succeeded").contains("On the board, in Backlog.");
+    }
+
+    @Test
+    void anIssueThatCannotBePutOnTheBoardIsStillRaisedAndTheLogSaysSo() throws Exception {
+        long run = aJobThatRaisesOneIssue("{\"data\": {\"addProjectV2ItemById\": null}, \"errors\": [{\"type\": \"FORBIDDEN\"}]}");
+
+        assertThat(jdbc.sql("select status from run where id = ?").param(run).query(String.class).single())
+                .isEqualTo("succeeded");
+        assertThat(count("run_filed_issue")).isEqualTo(1);
+        assertThat(get("/runs/" + run).body()).contains("Could not put it on the board.");
+        assertThat(GITHUB.requests()).noneMatch(request -> request.body().contains("updateProjectV2ItemFieldValue"));
+    }
+
+    @Test
+    void inAProjectWithoutABoardAnIssueIsRaisedAndNothingMore() throws Exception {
+        jdbc.sql("update project set board_url = null").update();
+
+        long run = aJobThatRaisesOneIssue("{}");
+
+        assertThat(count("run_filed_issue")).isEqualTo(1);
+        assertThat(GITHUB.requests()).noneMatch(request -> request.path().equals("/graphql"));
+        assertThat(get("/runs/" + run).body()).doesNotContain("On the board").doesNotContain("put it on the board");
+    }
+
     // --- A column to work in ---
 
     @Test
@@ -707,15 +744,17 @@ class BoardTest extends AppTestBase {
         clock.tick(t0.plusMinutes(1));
         awaitRuns();
 
+        // The move at the end is made just after the run is over, so it may still be on its way.
+        eventually(() -> assertThat(GITHUB.requests().stream().map(GitHubStub.Request::body)
+                .filter(body -> body.contains("updateProjectV2ItemFieldValue")).toList()).hasSize(2));
         List<String> moves = GITHUB.requests().stream().map(GitHubStub.Request::body)
                 .filter(body -> body.contains("updateProjectV2ItemFieldValue")).toList();
-        assertThat(moves).hasSize(2);
         assertThat(moves.get(0)).contains("\"item\":\"item-42\"").contains("\"option\":\"opt_in_progress\"");
         assertThat(moves.get(1)).contains("\"option\":\"opt_in_review\"");
-        assertThat(get(project + "/activity").body()).contains("Developer takes it to In progress")
-                .contains("Developer moves it to In review");
-        assertThat(jdbc.sql("select column_name from board_item where issue_number = 42").query(String.class).single())
-                .isEqualTo("In review");
+        eventually(() -> assertThat(get(project + "/activity").body()).contains("Developer takes it to In progress")
+                .contains("Developer moves it to In review"));
+        eventually(() -> assertThat(jdbc.sql("select column_name from board_item where issue_number = 42")
+                .query(String.class).single()).isEqualTo("In review"));
     }
 
     @Test
@@ -1747,6 +1786,24 @@ class BoardTest extends AppTestBase {
                 "boardColumn", "Ready", "workingColumn", "In progress", "eager", "true",
                 "remembers", "" + !remembers.isEmpty(), "ruleStatus", "done", "ruleColumn", "In review");
         assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
+    }
+
+    /** A scheduled agent is run by hand and raises one issue; GitHub answers the request to add it as given. */
+    private long aJobThatRaisesOneIssue(String answerToAdding) throws InterruptedException {
+        GITHUB.respond(REPO + "/issues", 200, Map.of(), "[]");
+        GITHUB.respond("POST", REPO + "/issues", 201, Map.of(),
+                "{\"html_url\": \"https://github.com/octocat/Hello-World/issues/50\", \"node_id\": \"I_new\"}");
+        GITHUB.respondToBody("POST", "/graphql", "addProjectV2ItemById", 200, answerToAdding);
+        post(agents, "name", "Sweep", "skill", "" + skill, "kind", "schedule", "cron", "@daily",
+                "repo", "" + jdbc.sql("select id from repo").query(Long.class).single());
+        DOCKER.reset();
+        DOCKER.agent("printf '# Upload accepts scripts\\nAn SVG can carry one.\\n' > \"$ISSUES/01.md\";"
+                + " echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"Raised one.\"}'");
+        GITHUB.requests().clear();
+
+        post("/agents/" + agentId("Sweep") + "/run");
+        awaitRuns();
+        return jdbc.sql("select max(id) from run").query(Long.class).single();
     }
 
     private long agentId(String name) {

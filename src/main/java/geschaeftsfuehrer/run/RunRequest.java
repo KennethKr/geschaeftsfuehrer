@@ -1,6 +1,7 @@
 package geschaeftsfuehrer.run;
 
 import geschaeftsfuehrer.github.GitHubClient;
+import geschaeftsfuehrer.github.model.BoardRef;
 import geschaeftsfuehrer.github.model.Issue;
 import geschaeftsfuehrer.github.model.RepoRef;
 import geschaeftsfuehrer.secrets.TokenSource;
@@ -23,9 +24,10 @@ public record RunRequest(long projectId, long repoId, RepoRef repo, String baseI
      * @param actingAs    who that is, in words, for the record
      * @param authorName  the name the agent's commits carry
      * @param authorEmail the address the agent's commits carry
+     * @param board       the project's board, where issues the run raises are put; null when it has none
      */
     public record Access(GitHubClient github, TokenSource git, String actingAs, String authorName,
-            String authorEmail) {}
+            String authorEmail, BoardRef board) {}
 
     /**
      * Who started the run: an agent, with what it adds to its skill, or nobody in particular.

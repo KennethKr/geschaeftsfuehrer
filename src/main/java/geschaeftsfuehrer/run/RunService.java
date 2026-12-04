@@ -21,6 +21,9 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 import geschaeftsfuehrer.github.GitHubResult;
+import geschaeftsfuehrer.github.model.Raised;
+import geschaeftsfuehrer.github.model.Board;
+import geschaeftsfuehrer.github.GitHubClient;
 import geschaeftsfuehrer.github.model.FiledIssue;
 import geschaeftsfuehrer.github.model.GitHubRepo;
 import geschaeftsfuehrer.github.model.Issue;
@@ -393,13 +396,46 @@ public class RunService {
 
         IssueDrafts drafts = IssueDrafts.read(log.directory(runId).resolve("issues"), maxIssues);
         drafts.notes().forEach(note -> log.append(runId, note));
+        Optional<Board> board = drafts.drafts().isEmpty() ? Optional.empty() : boardOf(runId, request);
         for (IssueDrafts.Draft draft : drafts.drafts()) {
-            String url = answer(request.access().github().createIssue(request.repo(), new IssueDraft(draft.title(),
+            Raised raised = answer(request.access().github().createIssue(request.repo(), new IssueDraft(draft.title(),
                             draft.body() + "\n\n" + marker, List.of(LABEL, skillLabel(request.skillName())))),
                     "Could not raise \"" + draft.title() + "\"");
-            store.filed(runId, draft.title(), url);
-            log.append(runId, "Raised: " + url);
+            store.filed(runId, draft.title(), raised.url());
+            log.append(runId, "Raised: " + raised.url());
+            board.ifPresent(found -> log.append(runId, onBoard(request, found, raised)));
         }
+    }
+
+    /** The project's board as it is now, to put raised issues on. Empty when there is none or it cannot be read. */
+    private Optional<Board> boardOf(long runId, RunRequest request) {
+        if (request.access().board() == null) {
+            return Optional.empty();
+        }
+        if (request.access().github().board(request.access().board()) instanceof GitHubResult.Ok<Board> read) {
+            return Optional.of(read.value());
+        }
+        log.append(runId, "The board could not be read, so what is raised is not put on it.");
+        return Optional.empty();
+    }
+
+    /**
+     * Puts a raised issue on the board, in its first column, where new work waits. An issue that
+     * exists but is not on the board is easy to miss, and still better than no issue: failing
+     * here is said in the log and is not the run's failure. Answers what to say.
+     */
+    private static String onBoard(RunRequest request, Board board, Raised raised) {
+        GitHubClient github = request.access().github();
+        if (raised.nodeId() == null || board.columns().isEmpty()) {
+            return "Could not put it on the board.";
+        }
+        if (!(github.addToBoard(request.access().board(), board, raised.nodeId()) instanceof GitHubResult.Ok<String> card)) {
+            return "Could not put it on the board. That needs Projects: Read and write under Organization permissions.";
+        }
+        Board.Column first = board.columns().get(0);
+        return github.moveItem(request.access().board(), board, card.value(), first) instanceof GitHubResult.Ok<String>
+                ? "On the board, in " + first.name() + "."
+                : "On the board, but it could not be placed in " + first.name() + ".";
     }
 
     /** Puts the agent's reaction on the comment it answers, or on the issue when there is none. It is a courtesy: failing is not the run's failure. */

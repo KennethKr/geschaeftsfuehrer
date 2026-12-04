@@ -23,6 +23,7 @@ import geschaeftsfuehrer.github.model.Issue;
 import geschaeftsfuehrer.github.model.IssueComment;
 import geschaeftsfuehrer.github.model.IssueDraft;
 import geschaeftsfuehrer.github.model.PullRequestDraft;
+import geschaeftsfuehrer.github.model.Raised;
 import geschaeftsfuehrer.github.model.RepoComment;
 import geschaeftsfuehrer.github.model.RepoRef;
 import geschaeftsfuehrer.secrets.Credentials;
@@ -117,10 +118,15 @@ public class RestGitHubClient implements GitHubClient {
     }
 
     @Override
-    public GitHubResult<String> createIssue(RepoRef ref, IssueDraft draft) {
+    public GitHubResult<Raised> createIssue(RepoRef ref, IssueDraft draft) {
         Map<String, Object> body = Map.of("title", draft.title(), "body", draft.body(), "labels", draft.labels());
         return http.call(ref.owner(), HttpMethod.POST, repoPath(ref) + "/issues", body, 201,
-                new ParameterizedTypeReference<CreatedJson>() {}, CreatedJson::url);
+                new ParameterizedTypeReference<CreatedJson>() {}, CreatedJson::raised);
+    }
+
+    @Override
+    public GitHubResult<String> addToBoard(BoardRef ref, Board board, String issueNodeId) {
+        return boards.add(ref, board, issueNodeId);
     }
 
     @Override
@@ -241,10 +247,14 @@ public class RestGitHubClient implements GitHubClient {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record CreatedJson(@JsonProperty("html_url") String htmlUrl) {
+    private record CreatedJson(@JsonProperty("html_url") String htmlUrl, @JsonProperty("node_id") String nodeId) {
 
         Optional<String> url() {
             return Optional.ofNullable(htmlUrl);
+        }
+
+        Optional<Raised> raised() {
+            return url().map(url -> new Raised(url, nodeId));
         }
 
         /** The first one's URL, if there is a first; empty when one lacks its URL. */
