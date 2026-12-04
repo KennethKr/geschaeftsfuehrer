@@ -57,7 +57,9 @@ public class AgentRows {
     private Row row(Agent agent, ZonedDateTime now) {
         String when = agent.scheduled()
                 ? agent.cron() + " on " + agent.repo() + (agent.branch() == null ? "" : "@" + agent.branch())
-                : "issues in \"" + agent.boardColumn() + "\"" + (agent.eager() ? ", without waiting" : "")
+                : "issues in \"" + agent.boardColumn() + "\""
+                        + (agent.workingColumn() == null ? "" : ", working in \"" + agent.workingColumn() + "\"")
+                        + (agent.eager() ? ", without waiting" : "")
                         + (agent.remembers() ? ", remembering" : "");
         String rules = agent.scheduled() ? "" : board.rules(agent.id()).entrySet().stream()
                 .map(rule -> rule.getKey() + " → " + rule.getValue()).collect(Collectors.joining(", "));

@@ -45,11 +45,12 @@ public class AgentStore {
                 .query(AgentStore::agent).list();
     }
 
-    /** The switched-on agent that works on a column of the project's board, if there is one. */
+    /** The switched-on agent a column of the project's board belongs to, to pick up from or to work in, if there is one. */
     public Optional<Agent> onColumn(long projectId, String column) {
-        return jdbc.sql(SELECT + " where agent.project_id = ? and agent.kind = 'state' and agent.board_column = ?"
-                        + " and agent.enabled = 1")
-                .params(projectId, column).query(AgentStore::agent).optional();
+        return jdbc.sql(SELECT + " where agent.project_id = ? and agent.kind = 'state'"
+                        + " and (agent.board_column = ? or agent.working_column = ?) and agent.enabled = 1"
+                        + " order by agent.board_column = ? desc limit 1")
+                .params(projectId, column, column, column).query(AgentStore::agent).optional();
     }
 
     /** Agents that switched themselves off after failing, in every project. */
@@ -67,24 +68,37 @@ public class AgentStore {
     /** False when the project already has an agent with that name. Scheduled moments before {@code now} are not owed. */
     public boolean create(long projectId, AgentForm form, Instant now) {
         return save("insert or ignore into agent (name, skill_id, instructions, model, kind, repo_id, branch, cron,"
-                + " board_column, eager, remembers, last_due_at, project_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", form, now, projectId);
+                + " board_column, working_column, eager, remembers, last_due_at, project_id)"
+                + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", form, now, projectId);
     }
 
     /** False when another agent in the project has that name. A changed schedule starts counting from {@code now}. */
     public boolean update(long id, AgentForm form, Instant now) {
         return save("update or ignore agent set name = ?, skill_id = ?, instructions = ?, model = ?, kind = ?,"
-                + " repo_id = ?, branch = ?, cron = ?, board_column = ?, eager = ?, remembers = ?, last_due_at = ? where id = ?", form, now, id);
+                + " repo_id = ?, branch = ?, cron = ?, board_column = ?, working_column = ?, eager = ?,"
+                + " remembers = ?, last_due_at = ? where id = ?", form, now, id);
     }
 
     /** Writes the form's fields in the one order both statements use, keeping only its own kind's fields. */
     private boolean save(String sql, AgentForm form, Instant now, long key) {
         boolean scheduled = form.scheduled();
+        boolean onColumn = !scheduled;
         return jdbc.sql(sql)
                 .params(form.name(), form.skillId(), form.instructions(), orNull(form.model()), form.kind(),
-                        scheduled ? form.repoId() : null, scheduled ? orNull(form.branch()) : null,
-                        scheduled ? form.cron() : null, scheduled ? null : form.boardColumn(),
-                        !scheduled && form.eager() ? 1 : 0, !scheduled && form.remembers() ? 1 : 0, now.toString(), key)
+                        only(scheduled, form.repoId()), only(scheduled, orNull(form.branch())),
+                        only(scheduled, form.cron()), only(onColumn, form.boardColumn()),
+                        only(onColumn, orNull(form.workingColumn())),
+                        flag(onColumn, form.eager()), flag(onColumn, form.remembers()), now.toString(), key)
                 .update() == 1;
+    }
+
+    /** A field that only one kind of agent has: its value for that kind, nothing for the other. */
+    private static <T> T only(boolean applies, T value) {
+        return applies ? value : null;
+    }
+
+    private static int flag(boolean applies, boolean set) {
+        return applies && set ? 1 : 0;
     }
 
     public void delete(long id) {
@@ -128,6 +142,6 @@ public class AgentStore {
                 row.getString("model"), row.getString("kind"), repo,
                 row.getString("repo_name"), row.getString("branch"), row.getString("cron"),
                 row.getString("board_column"), row.getBoolean("enabled"), row.getInt("failures"),
-                row.getString("disabled_reason"), row.getString("last_due_at"), row.getBoolean("eager"), row.getBoolean("remembers"));
+                row.getString("disabled_reason"), row.getString("last_due_at"), row.getBoolean("eager"), row.getBoolean("remembers"), row.getString("working_column"));
     }
 }

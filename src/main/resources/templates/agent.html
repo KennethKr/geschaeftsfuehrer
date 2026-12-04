@@ -67,6 +67,17 @@
                 </select>
             </label>
             <p class="problem" th:if="${problems['boardColumn']}" th:text="${problems['boardColumn']}">problem</p>
+            <label th:if="${columns != null and columns.problem() == null}">While it works, the issue sits in
+                <select name="workingColumn">
+                    <option value="">the same column</option>
+                    <option th:each="column : ${columns.names()}" th:value="${column}" th:text="${column}"
+                            th:selected="${column == form.workingColumn()}">In progress</option>
+                </select>
+            </label>
+            <p class="problem" th:if="${problems['workingColumn']}" th:text="${problems['workingColumn']}">problem</p>
+            <p class="hint">Pick a column here and the agent takes an issue there as it starts on it, so the board
+                shows what is being worked on. That column is then the agent's too: a comment on an issue
+                there wakes it.</p>
             <label>Before it starts
                 <select name="eager">
                     <option value="false">Wait until the issue has been quiet for two minutes</option>

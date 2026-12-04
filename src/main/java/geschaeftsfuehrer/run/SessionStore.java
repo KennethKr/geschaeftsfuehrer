@@ -94,7 +94,8 @@ public class SessionStore {
      */
     public void sweep(Instant now) {
         jdbc.sql("delete from session where not exists (select 1 from agent join board_item"
-                        + " on board_item.project_id = agent.project_id and board_item.column_name = agent.board_column"
+                        + " on board_item.project_id = agent.project_id"
+                        + " and (board_item.column_name = agent.board_column or board_item.column_name = agent.working_column)"
                         + " where agent.id = session.agent_id and board_item.repo_id = session.repo_id"
                         + " and board_item.issue_number = session.issue_number)").update();
         jdbc.sql("delete from session where used_at < ?").param(now.minus(maxAge).toString()).update();

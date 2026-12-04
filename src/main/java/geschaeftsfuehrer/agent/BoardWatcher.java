@@ -212,7 +212,7 @@ public class BoardWatcher {
             }
             Optional<Agent> agent = agents.agent(wake.agentId()).filter(Agent::enabled);
             boolean stillThere = agent.isPresent() && board.item(agent.get().projectId(), wake.repoId(),
-                    wake.issueNumber()).filter(item -> agent.get().boardColumn().equals(item.column())).isPresent();
+                    wake.issueNumber()).filter(item -> agent.get().worksOn(item.column())).isPresent();
             if (!stillThere) {
                 board.asleep(wake.repoId(), wake.issueNumber());
                 board.outcome(wake.eventId(), agent.isEmpty()

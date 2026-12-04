@@ -196,7 +196,8 @@ public class AgentController {
         }
         return new AgentForm(one(typed, "name"), id(typed.getFirst("skill")), one(typed, "instructions"),
                 one(typed, "model"), one(typed, "kind"), id(typed.getFirst("repo")), one(typed, "branch"),
-                one(typed, "cron"), one(typed, "boardColumn"), Boolean.parseBoolean(one(typed, "eager")),
+                one(typed, "cron"), one(typed, "boardColumn"), one(typed, "workingColumn"),
+                Boolean.parseBoolean(one(typed, "eager")),
                 Boolean.parseBoolean(one(typed, "remembers")), rules);
     }
 
@@ -236,7 +237,8 @@ public class AgentController {
         Set<Long> repoIds = projects.reposOf(project.id()).stream().map(Repo::id).collect(Collectors.toSet());
         Set<String> taken = agents.agentsOf(project.id()).stream()
                 .filter(other -> !other.scheduled() && (editing == null || other.id() != editing.id()))
-                .map(Agent::boardColumn).collect(Collectors.toSet());
+                .flatMap(other -> java.util.stream.Stream.of(other.boardColumn(), other.workingColumn()))
+                .filter(java.util.Objects::nonNull).collect(Collectors.toSet());
         return new AgentForm.Choices(skillIds, repoIds, columns(project).map(Columns::names), taken);
     }
 

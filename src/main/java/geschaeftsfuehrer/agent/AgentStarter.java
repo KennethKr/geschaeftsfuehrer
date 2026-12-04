@@ -21,9 +21,13 @@ public class AgentStarter {
     private final ProjectStore projects;
     private final SkillStore skills;
     private final GitHubIdentity identity;
-    private final RunService runs;
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(AgentStarter.class);
 
-    AgentStarter(ProjectStore projects, SkillStore skills, GitHubIdentity identity, RunService runs) {
+    private final RunService runs;
+    private final AgentMoves moves;
+
+    AgentStarter(ProjectStore projects, SkillStore skills, GitHubIdentity identity, RunService runs, AgentMoves moves) {
+        this.moves = moves;
         this.projects = projects;
         this.skills = skills;
         this.identity = identity;
@@ -48,8 +52,14 @@ public class AgentStarter {
      */
     public Run startOnIssue(Agent agent, String issue, String trigger) {
         Project project = projects.project(agent.projectId()).orElseThrow();
-        return start(project, agent, RunTargets.onIssue(identity.clientFor(project), issue,
+        Run run = start(project, agent, RunTargets.onIssue(identity.clientFor(project), issue,
                 projects.reposOf(agent.projectId())), trigger);
+        try {
+            moves.takeUp(agent, run);
+        } catch (RuntimeException e) {
+            LOG.error("Taking {} to {} for run {} failed unexpectedly", run.target(), agent.workingColumn(), run.id(), e);
+        }
+        return run;
     }
 
     private Run start(Project project, Agent agent, RunTargets.Where where, String trigger) {

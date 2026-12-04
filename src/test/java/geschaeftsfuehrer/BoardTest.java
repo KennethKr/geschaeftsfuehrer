@@ -695,6 +695,164 @@ class BoardTest extends AppTestBase {
         assertThat(get("/office/floors").body()).isEqualTo("[]");
     }
 
+    // --- A column to work in ---
+
+    @Test
+    void anAgentTakesTheIssueToItsWorkingColumnAsItStartsAndMovesItOnWhenItIsDone() throws Exception {
+        developerPickingUpFromReady("");
+        endingWith("Status: done");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+
+        clock.tick(t0.plusMinutes(1));
+        awaitRuns();
+
+        List<String> moves = GITHUB.requests().stream().map(GitHubStub.Request::body)
+                .filter(body -> body.contains("updateProjectV2ItemFieldValue")).toList();
+        assertThat(moves).hasSize(2);
+        assertThat(moves.get(0)).contains("\"item\":\"item-42\"").contains("\"option\":\"opt_in_progress\"");
+        assertThat(moves.get(1)).contains("\"option\":\"opt_in_review\"");
+        assertThat(get(project + "/activity").body()).contains("Developer takes it to In progress")
+                .contains("Developer moves it to In review");
+        assertThat(jdbc.sql("select column_name from board_item where issue_number = 42").query(String.class).single())
+                .isEqualTo("In review");
+    }
+
+    @Test
+    void takingAnIssueUpIsNotAHandOverAndSaysNothingOnTheIssue() throws Exception {
+        developerPickingUpFromReady("");
+        DOCKER.reset();
+        DOCKER.agent(UNTIL_RELEASED + "; echo '{\"type\":\"result\",\"is_error\":false,\"result\":\"Status: needs answers\"}'");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+
+        eventually(() -> assertThat(jdbc.sql("select column_name from board_item where issue_number = 42")
+                .query(String.class).single()).isEqualTo("In progress"));
+        assertThat(office()).contains("\"handOvers\":[]");
+        assertThat(count("issue_hops")).isZero();
+        assertThat(GITHUB.requests()).noneMatch(request -> request.path().endsWith("/issues/42/comments")
+                && request.method().equals("POST"));
+
+        DOCKER.flag("go");
+        awaitRuns();
+    }
+
+    @Test
+    void aCommentOnAnIssueInTheWorkingColumnWakesTheAgentThatWorksThere() throws Exception {
+        developerPickingUpFromReady("");
+        endingWith("Status: needs answers");
+        place(42, "In progress", t0.minusHours(1));
+        clock.tick(t0);
+
+        comment(9001, 42, "octocat", "OWNER", "Use the second option.", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        awaitRuns();
+
+        assertThat(jdbc.sql("select agent_name || '|' || trigger from run").query(String.class).single())
+                .isEqualTo("Developer|board");
+        assertThat(GITHUB.requests()).noneMatch(request -> request.body().contains("updateProjectV2ItemFieldValue"));
+    }
+
+    @Test
+    void anIssueDraggedStraightIntoTheWorkingColumnStartsItsAgentToo() throws Exception {
+        developerPickingUpFromReady("");
+        endingWith("Status: needs answers");
+        clock.tick(t0);
+
+        place(42, "In progress", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        awaitRuns();
+
+        assertThat(count("run")).isEqualTo(1);
+        assertThat(get(project + "/activity").body()).doesNotContain("takes it to");
+    }
+
+    @Test
+    void anAgentKeepsItsMemoryOfAnIssueItHasTakenToItsWorkingColumn() throws Exception {
+        developerPickingUpFromReady("remembers");
+        talkingAgent("");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        awaitRuns();
+        place(42, "In progress", t0.plusSeconds(40));
+
+        clock.tick(t0.plusMinutes(2));
+
+        assertThat(count("session")).isEqualTo(1);
+    }
+
+    @Test
+    void aMoveGitHubRefusesAtTheStartIsSaidInTheTrailAndTheRunGoesOn() throws Exception {
+        developerPickingUpFromReady("");
+        endingWith("Status: needs answers");
+        GITHUB.respondToBody("POST", "/graphql", "updateProjectV2ItemFieldValue", 200,
+                "{\"data\": {\"updateProjectV2ItemFieldValue\": null}, \"errors\": [{\"type\": \"FORBIDDEN\"}]}");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+
+        clock.tick(t0.plusMinutes(1));
+        awaitRuns();
+
+        assertThat(jdbc.sql("select status from run").query(String.class).single()).isEqualTo("succeeded");
+        assertThat(get(project + "/activity").body()).contains("Developer takes it to In progress").contains("Not moved:");
+        assertThat(jdbc.sql("select column_name from board_item where issue_number = 42").query(String.class).single())
+                .isEqualTo("Ready");
+    }
+
+    @Test
+    void aWorkingColumnIsKeptShownAndBelongsToOneAgentOnly() {
+        developerPickingUpFromReady("");
+        long id = agentId("Developer");
+
+        assertThat(get("/agents/" + id).body()).contains("name=\"workingColumn\"")
+                .containsPattern("<option value=\"In progress\" selected=\"selected\">In progress</option>\\s*<option value=\"In review\">");
+        assertThat(get(agents).body()).contains("issues in &quot;Ready&quot;, working in &quot;In progress&quot;");
+        assertThat(get(project + "/board").body()).contains("In progress").contains("Developer");
+
+        HttpResponse<String> onItsWorkingColumn = post(agents, "name", "Other", "skill", "" + skill, "kind", "state",
+                "boardColumn", "In progress");
+        assertThat(onItsWorkingColumn.statusCode()).isEqualTo(422);
+        assertThat(onItsWorkingColumn.body()).contains("Another agent already works on that column.");
+
+        HttpResponse<String> sameWorkingColumn = post(agents, "name", "Other", "skill", "" + skill, "kind", "state",
+                "boardColumn", "Backlog", "workingColumn", "In progress");
+        assertThat(sameWorkingColumn.statusCode()).isEqualTo(422);
+        assertThat(sameWorkingColumn.body()).contains("Another agent already works in that column.");
+
+        HttpResponse<String> onAnothersColumn = post(agents, "name", "Other", "skill", "" + skill, "kind", "state",
+                "boardColumn", "Backlog", "workingColumn", "Ready");
+        assertThat(onAnothersColumn.statusCode()).isEqualTo(422);
+        assertThat(count("agent")).isEqualTo(1);
+    }
+
+    @Test
+    void aWorkingColumnMustBeOneOfTheBoardsAndNotTheOneTheAgentPicksUpFrom() {
+        for (String bad : new String[] {"Ready", "Nowhere"}) {
+            HttpResponse<String> refused = post(agents, "name", "Developer", "skill", "" + skill, "kind", "state",
+                    "boardColumn", "Ready", "workingColumn", bad);
+            assertThat(refused.statusCode()).as(bad).isEqualTo(422);
+            assertThat(refused.body()).as(bad).contains("Choose another column of the board to work in, or none.");
+        }
+        assertThat(count("agent")).isZero();
+    }
+
+    @Test
+    void anAgentWithoutAWorkingColumnLeavesTheIssueWhereItIsAndAScheduledOneHasNone() throws Exception {
+        eagerAgentOn("Triage", "Ready");
+        endingWith("Status: needs answers");
+        clock.tick(t0);
+        place(42, "Ready", t0.plusSeconds(30));
+        clock.tick(t0.plusMinutes(1));
+        awaitRuns();
+        assertThat(GITHUB.requests()).noneMatch(request -> request.body().contains("updateProjectV2ItemFieldValue"));
+
+        post(agents, "name", "Sweep", "skill", "" + skill, "kind", "schedule", "cron", "@daily", "workingColumn", "Done",
+                "repo", "" + jdbc.sql("select id from repo").query(Long.class).single());
+        assertThat(jdbc.sql("select working_column from agent where name = 'Sweep'").query(String.class).optional()).isEmpty();
+    }
+
     // --- Noticing ---
 
     @Test
@@ -1581,6 +1739,14 @@ class BoardTest extends AppTestBase {
         int from = all.indexOf("{\"agentId\":" + agentId(name) + ",");
         assertThat(from).as(all).isNotNegative();
         return all.substring(from, all.indexOf('}', from) + 1);
+    }
+
+    /** A Developer that picks issues up from Ready, works on them in In progress and hands them to In review. */
+    private void developerPickingUpFromReady(String remembers) {
+        HttpResponse<String> created = post(agents, "name", "Developer", "skill", "" + skill, "kind", "state",
+                "boardColumn", "Ready", "workingColumn", "In progress", "eager", "true",
+                "remembers", "" + !remembers.isEmpty(), "ruleStatus", "done", "ruleColumn", "In review");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(200);
     }
 
     private long agentId(String name) {

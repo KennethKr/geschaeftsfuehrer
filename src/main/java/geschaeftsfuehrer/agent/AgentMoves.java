@@ -78,6 +78,32 @@ public class AgentMoves implements RunListener {
         }
     }
 
+    /**
+     * The agent starts on an issue: if it has a column to work in, the issue goes there. This is
+     * not a hand-over, so it counts for nothing and says nothing on the issue; the trail has it.
+     */
+    public void takeUp(Agent agent, Run run) {
+        if (agent.workingColumn() == null || run.job()) {
+            return;
+        }
+        Optional<BoardStore.Item> item = board.item(run.projectId(), run.repoId(), run.issueNumber());
+        if (item.isEmpty() || agent.workingColumn().equals(item.get().column())) {
+            return; // not on the board, or already where it is worked on
+        }
+        Optional<Long> event = board.record(run.projectId(), run.repoId(), run.issueNumber(), BoardWatcher.MOVED,
+                "start-" + run.id(), agent.name() + " takes it to " + agent.workingColumn(),
+                clock.instant().toString(), "");
+        if (event.isEmpty()) {
+            return; // this run has taken it up already
+        }
+        Optional<String> problem = moveOnGitHub(run, item.get(), agent.workingColumn());
+        if (problem.isEmpty()) {
+            board.remember(run.projectId(), new BoardStore.Item(item.get().itemId(), item.get().repoId(),
+                    item.get().issueNumber(), agent.workingColumn()));
+        }
+        board.outcome(event.get(), problem.map(why -> "Not moved: " + why).orElse("Moved."));
+    }
+
     private void move(Run run, Agent agent, BoardStore.Item item, String column) {
         String marker = "\n\n" + RunService.COMMENT_MARKER.formatted(run.id());
         String now = clock.instant().toString();

@@ -12,11 +12,13 @@ import geschaeftsfuehrer.run.ModelName;
 /**
  * An agent as a person typed it. Check {@link #problems} before trusting it. Empty strings mean "none".
  *
+ * @param workingColumn on a column: where it takes an issue as it starts on it; empty for nowhere
  * @param eager     on a column: do not wait for the issue to go quiet
  * @param remembers on a column: continue the conversation on each issue
  */
 public record AgentForm(String name, Long skillId, String instructions, String model, String kind, Long repoId,
-        String branch, String cron, String boardColumn, boolean eager, boolean remembers, List<Rule> rules) {
+        String branch, String cron, String boardColumn, String workingColumn, boolean eager, boolean remembers,
+        List<Rule> rules) {
 
     public static final AgentForm EMPTY = new AgentForm("", null, "", "", Agent.SCHEDULE, null, "", "", "");
 
@@ -53,6 +55,7 @@ public record AgentForm(String name, Long skillId, String instructions, String m
         branch = branch.strip();
         cron = cron.strip();
         boardColumn = boardColumn.strip();
+        workingColumn = workingColumn.strip();
         rules = rules.stream()
                 .map(rule -> new Rule(rule.status().strip(), rule.column().strip()))
                 .filter(rule -> !rule.status().isEmpty() || !rule.column().isEmpty())
@@ -61,11 +64,12 @@ public record AgentForm(String name, Long skillId, String instructions, String m
 
     public AgentForm(String name, Long skillId, String instructions, String model, String kind, Long repoId,
             String branch, String cron, String boardColumn) {
-        this(name, skillId, instructions, model, kind, repoId, branch, cron, boardColumn, false, false, List.of());
+        this(name, skillId, instructions, model, kind, repoId, branch, cron, boardColumn, "", false, false, List.of());
     }
 
     public AgentForm withRules(Map<String, String> statusToColumn) {
-        return new AgentForm(name, skillId, instructions, model, kind, repoId, branch, cron, boardColumn, eager, remembers,
+        return new AgentForm(name, skillId, instructions, model, kind, repoId, branch, cron, boardColumn, workingColumn, eager,
+                remembers,
                 statusToColumn.entrySet().stream().map(rule -> new Rule(rule.getKey(), rule.getValue())).toList());
     }
 
@@ -92,6 +96,7 @@ public record AgentForm(String name, Long skillId, String instructions, String m
             scheduleProblems(choices, problems);
         } else if (Agent.STATE.equals(kind)) {
             columnProblem(choices).ifPresent(problem -> problems.put("boardColumn", problem));
+            workingProblem(choices).ifPresent(problem -> problems.put("workingColumn", problem));
             rulesProblem(choices).ifPresent(problem -> problems.put("rules", problem));
         } else {
             problems.put("kind", "Choose when the agent works.");
@@ -138,6 +143,19 @@ public record AgentForm(String name, Long skillId, String instructions, String m
         }
         return choices.takenColumns().contains(boardColumn)
                 ? Optional.of("Another agent already works on that column. A column has one agent.")
+                : Optional.empty();
+    }
+
+    /** What is wrong with the column to work in; it is optional, but a column still has one agent. */
+    private Optional<String> workingProblem(Choices choices) {
+        if (workingColumn.isEmpty()) {
+            return Optional.empty();
+        }
+        if (workingColumn.equals(boardColumn) || !choices.columns().orElse(List.of()).contains(workingColumn)) {
+            return Optional.of("Choose another column of the board to work in, or none.");
+        }
+        return choices.takenColumns().contains(workingColumn)
+                ? Optional.of("Another agent already works in that column. A column has one agent.")
                 : Optional.empty();
     }
 
