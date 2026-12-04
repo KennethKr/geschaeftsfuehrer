@@ -292,6 +292,13 @@ class DockerSandboxTest {
     // --- Network ---
 
     @Test
+    void theBridgesNameFitsInALinuxInterfaceNameOrTheNetworkCannotBeCreated() {
+        // Linux allows an interface name 15 characters; Docker answers "numerical result out of range" beyond that.
+        assertThat(DockerSandbox.BRIDGE).hasSizeLessThanOrEqualTo(15).matches("[a-z0-9-]+");
+        assertThat(DockerSandbox.FIREWALL).contains("-i " + DockerSandbox.BRIDGE + " ");
+    }
+
+    @Test
     void theFirewallIsAppliedBeforeEveryRunEvenWhenTheNetworkExists() throws Exception {
         sandbox(GENEROUS).ensureNetwork(printed::add);
 
@@ -311,7 +318,7 @@ class DockerSandboxTest {
                 "-d 172.16.0.0/12 -j DROP",
                 "-d 192.168.0.0/16 -j DROP",
                 "-d 169.254.0.0/16 -j DROP",
-                "-I DOCKER-USER -i geschaeftsfuehrer-br0 -j GESCHAEFTSFUEHRER-SANDBOX");
+                "-I DOCKER-USER -i gf-sandbox0 -j GESCHAEFTSFUEHRER-SANDBOX");
     }
 
     @Test
@@ -321,7 +328,7 @@ class DockerSandboxTest {
         sandbox(GENEROUS).ensureNetwork(printed::add);
 
         assertThat(docker.calls()).contains("network create geschaeftsfuehrer-sandbox --driver bridge --subnet 192.168.219.0/24"
-                + " --opt com.docker.network.bridge.name=geschaeftsfuehrer-br0");
+                + " --opt com.docker.network.bridge.name=gf-sandbox0");
         assertThat(printed).containsExactly("Creating the sandbox network…");
     }
 

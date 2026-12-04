@@ -34,7 +34,8 @@ public class DockerSandbox {
     /** The image for repos that name no base image. */
     public static final String DEFAULT_IMAGE = image(null);
     static final String NETWORK = "geschaeftsfuehrer-sandbox";
-    private static final String BRIDGE = "geschaeftsfuehrer-br0";
+    /** The network's interface on the Docker host. Linux allows such a name 15 characters, so it is short. */
+    static final String BRIDGE = "gf-sandbox0";
     private static final String SUBNET = "192.168.219.0/24";
 
     /** Drops traffic from sandbox containers to private ranges. Docker Desktop forgets it on restart. */
