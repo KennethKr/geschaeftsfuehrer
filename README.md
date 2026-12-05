@@ -72,6 +72,14 @@ Runs need Docker. The first run builds the `geschaeftsfuehrer-agent` image, whic
 
 Each run keeps its files under `data/runs/<id>/`: the prompt the agent was given, the skill, the clone it worked in, the issue drafts it left, a readable `log.txt` and the raw `events.jsonl`.
 
+## Picking an issue up yourself
+
+Some work needs your own machine: a database, a login the sandbox never gets. Every comment an agent
+posts ends with a **Continue locally** link, and a run's page has a **Continue in Claude** button. Both
+open Claude's desktop app in your own checkout of the repo, with a prompt typed in that points it at the
+issue and the agents' branch. Say where your checkout is under **My folder** in the project's Settings;
+without it Claude asks.
+
 ## Any language: a base image per repo
 
 Runs happen in a container. Out of the box it can build and test JavaScript, TypeScript and Python. For anything else, give the repo a **base image** on the project's Settings tab: an image that has what the repo needs to build and test.

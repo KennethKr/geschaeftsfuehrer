@@ -2,6 +2,8 @@ package geschaeftsfuehrer.web;
 
 import static geschaeftsfuehrer.web.Pages.existing;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -221,6 +223,22 @@ public class ProjectController {
         }
         store.baseImage(repoId, typed.isEmpty() ? null : typed);
         return repos(project, model, htmx);
+    }
+
+    /** Says where the person's own checkout of a repo is, for picking an issue up by hand. Blank forgets it. */
+    @PostMapping("/projects/{projectId}/repos/{repoId}/folder")
+    String setFolder(@PathVariable long projectId, @PathVariable long repoId, @RequestParam String folder,
+            Model model, HttpServletResponse response) {
+        Project project = existing(store.project(projectId));
+        existing(store.repo(repoId));
+        String typed = folder.strip();
+        if (!typed.isEmpty() && !(typed.startsWith("/") && Files.isDirectory(Path.of(typed)))) {
+            return rejected(response, model, "folderProblem",
+                    "There is no such folder on this Mac. Give its full path, such as /Users/you/code/repo.",
+                    repos(project, model, false));
+        }
+        store.localFolder(repoId, typed.isEmpty() ? null : typed);
+        return repos(project, model, false);
     }
 
     @GetMapping("/repos/{repoId}/status")

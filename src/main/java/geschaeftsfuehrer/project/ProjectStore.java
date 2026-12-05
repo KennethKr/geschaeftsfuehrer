@@ -12,7 +12,7 @@ import geschaeftsfuehrer.github.model.GitHubRepo;
 public class ProjectStore {
 
     private static final String REPO_COLUMNS = "repo.id, repo.github_id, repo.owner, repo.name, repo.private,"
-            + " repo.base_image, repo.suggested_image, repo.suggested_by";
+            + " repo.base_image, repo.suggested_image, repo.suggested_by, repo.local_folder";
 
     private final JdbcClient jdbc;
 
@@ -90,6 +90,11 @@ public class ProjectStore {
         jdbc.sql("update repo set base_image = ? where id = ?").params(image, repoId).update();
     }
 
+    /** Sets where the person keeps their own checkout of the repo; null when they would rather be asked. */
+    public void localFolder(long repoId, String folder) {
+        jdbc.sql("update repo set local_folder = ? where id = ?").params(folder, repoId).update();
+    }
+
     /** Records which base image the repo's files point to, and which file said so; nulls for none. */
     public void suggestion(long githubId, String image, String by) {
         jdbc.sql("update repo set suggested_image = ?, suggested_by = ? where github_id = ?")
@@ -99,6 +104,6 @@ public class ProjectStore {
     private static Repo repo(java.sql.ResultSet row, int rowNumber) throws java.sql.SQLException {
         return new Repo(row.getLong("id"), row.getLong("github_id"), row.getString("owner"),
                 row.getString("name"), row.getBoolean("private"), row.getString("base_image"),
-                row.getString("suggested_image"), row.getString("suggested_by"));
+                row.getString("suggested_image"), row.getString("suggested_by"), row.getString("local_folder"));
     }
 }

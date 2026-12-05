@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
 import geschaeftsfuehrer.github.GitHubResult;
@@ -100,11 +101,13 @@ public class RunService {
     private final Limits limits;
     private final int maxIssues;
     private final List<RunListener> listeners;
+    private final Environment environment;
     private final ExecutorService runs = Executors.newVirtualThreadPerTaskExecutor();
     private final Map<Long, AtomicBoolean> stopRequests = new ConcurrentHashMap<>();
 
     RunService(RunStore store, SessionStore sessions, RunLog log, GitWorkspace git, DockerSandbox sandbox,
-            Limits limits, @Value("${geschaeftsfuehrer.runs.max-issues}") int maxIssues, List<RunListener> listeners) {
+            Limits limits, @Value("${geschaeftsfuehrer.runs.max-issues}") int maxIssues, List<RunListener> listeners,
+            Environment environment) {
         this.store = store;
         this.sessions = sessions;
         this.log = log;
@@ -113,6 +116,7 @@ public class RunService {
         this.limits = limits;
         this.maxIssues = maxIssues;
         this.listeners = listeners;
+        this.environment = environment;
     }
 
     /** Starts a run, or answers the one already active on that issue. */
@@ -305,7 +309,7 @@ public class RunService {
                         "Could not read the issue's comments");
                 GitHubRepo repo = answer(request.access().github().getRepo(request.repo()), "Could not read the repo");
                 // One branch per issue, so each run builds on the last and the pull request follows along.
-                checkout = checkOut(runId, request, repo.defaultBranch(), "geschaeftsfuehrer/issue-" + issue.number());
+                checkout = checkOut(runId, request, repo.defaultBranch(), branchFor(issue.number()));
                 fresh = RunPrompt.forIssue(request.skillName(), request.repo(), workspace(checkout),
                         request.starter().extraInstructions(), issue, comments, boundary);
                 latestComment = comments.stream().filter(comment -> !comment.body().contains(COMMENT_MARKER_START))
@@ -388,7 +392,8 @@ public class RunService {
             String words = closing.comment().orElse("") + (pullRequest == null ? "" : "\n\nPull request: " + pullRequest);
             if (!words.isBlank()) {
                 comment = answer(request.access().github().createComment(request.repo(), onIssue.issue().number(),
-                                words.strip() + "\n\n" + marker), "Could not comment on the issue");
+                                words.strip() + "\n\n" + continueLink(request.repoId(), onIssue.issue().number())
+                                        + "\n\n" + marker), "Could not comment on the issue");
                 log.append(runId, "Commented: " + comment);
             }
         }
@@ -405,6 +410,21 @@ public class RunService {
             log.append(runId, "Raised: " + raised.url());
             board.ifPresent(found -> log.append(runId, onBoard(request, found, raised)));
         }
+    }
+
+    /** The branch the agents' work on an issue is on. */
+    public static String branchFor(int issue) {
+        return "geschaeftsfuehrer/issue-" + issue;
+    }
+
+    /**
+     * A link under what the agent says, to pick the issue up by hand: it leads to this app on the
+     * person's own machine, which opens Claude there. GitHub shows only http links, so it cannot
+     * open Claude itself. The port is read when needed: it is only known once the app is up.
+     */
+    private String continueLink(long repoId, int issue) {
+        return "<sub>[Continue locally](http://127.0.0.1:%s/continue/%d/%d)</sub>"
+                .formatted(environment.getProperty("local.server.port"), repoId, issue);
     }
 
     /** The project's board as it is now, to put raised issues on. Empty when there is none or it cannot be read. */

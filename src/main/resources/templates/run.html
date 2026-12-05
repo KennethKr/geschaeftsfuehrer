@@ -19,7 +19,8 @@
     <dl class="card" style="margin-top: 16px">
         <dt th:unless="${run.job()}">Issue</dt>
         <dd th:unless="${run.job()}"><a th:href="${run.issueUrl()}" th:text="${run.target()}">owner/name#1</a>
-            <span th:text="${run.issueTitle()}">title</span></dd>
+            <span th:text="${run.issueTitle()}">title</span>
+            <a class="button" style="margin-left: 8px" th:href="@{/continue/{repo}/{issue}(repo=${run.repoId()},issue=${run.issueNumber()})}">Continue in Claude</a></dd>
         <dt th:if="${run.job()}">Job on</dt>
         <dd th:if="${run.job()}" th:text="${run.target()}">owner/name@main</dd>
         <dt>Skill</dt>

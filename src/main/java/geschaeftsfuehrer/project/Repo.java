@@ -8,9 +8,10 @@ import geschaeftsfuehrer.github.model.RepoRef;
  * @param baseImage      the image its runs are built on, or null for the default
  * @param suggestedImage the base image its files point to, or null when the default suits or nobody has looked
  * @param suggestedBy    the file that gave the suggestion away
+ * @param localFolder    the person's own checkout of it on this machine, or null when they have not said
  */
 public record Repo(long id, long githubId, String owner, String name, boolean isPrivate, String baseImage,
-        String suggestedImage, String suggestedBy) {
+        String suggestedImage, String suggestedBy, String localFolder) {
 
     /** Whether there is a suggestion that has not been taken. */
     public boolean hasUntakenSuggestion() {

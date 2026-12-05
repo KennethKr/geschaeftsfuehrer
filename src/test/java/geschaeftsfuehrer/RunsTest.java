@@ -812,6 +812,76 @@ class RunsTest extends AppTestBase {
         assertThat(rejected.body()).contains("value=\"$(whoami)\"");
     }
 
+    // --- Continuing an issue by hand ---
+
+    @Test
+    void anAgentsCommentEndsWithALinkToContinueTheIssueOnThisMac() throws Exception {
+        long repo = jdbc.sql("select id from repo").query(Long.class).single();
+
+        long run = startRun(ISSUE_URL);
+        awaitFinished(run);
+
+        assertThat(posted("/issues/42/comments").body()).containsSubsequence("The weekday lookup was off by one",
+                "[Continue locally](http://127.0.0.1:" + port + "/continue/" + repo + "/42)",
+                "<!-- geschaeftsfuehrer:run:" + run + " -->");
+        assertThat(get("/runs/" + run).body()).contains("href=\"/continue/" + repo + "/42\"");
+    }
+
+    @Test
+    void theContinuePageOpensClaudeInTheReposFolderWithAPromptThatNamesTheIssueAndTakesNothingFromIt() {
+        long repo = jdbc.sql("select id from repo").query(Long.class).single();
+        HttpResponse<String> set = post(project + "/repos/" + repo + "/folder", "folder", " " + TEMP + " ");
+        int asked = GITHUB.requests().size();
+
+        String page = get("/continue/" + repo + "/42").body();
+
+        assertThat(set.statusCode()).isEqualTo(200);
+        assertThat(get(project + "/settings").body()).contains("value=\"" + TEMP + "\"");
+        assertThat(page).contains("href=\"claude://code/new?folder=" + TEMP.toString().replace("/", "%2F") + "&amp;q=Continue%20the%20work%20on%20issue%20%2342%20in%20octocat%2FHello-World")
+                .contains("gh%20issue%20view%2042%20--repo%20octocat%2FHello-World%20--comments")
+                .contains("geschaeftsfuehrer%2Fissue-42")
+                .contains("octocat/Hello-World#42")
+                .doesNotContain("Greeting is wrong");
+        assertThat(GITHUB.requests()).hasSize(asked);
+        assertThat(get("/continue/999/42").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void withoutAFolderClaudeAsksWhereAndThePageSaysHowToSetOne() {
+        long repo = jdbc.sql("select id from repo").query(Long.class).single();
+
+        String page = get("/continue/" + repo + "/42").body();
+
+        assertThat(page).contains("href=\"claude://code/new?q=Continue%20the%20work").contains("has no folder on this Mac yet");
+    }
+
+    @Test
+    void aReposFolderMustBeAFolderOnThisMacAndABlankOneClearsIt() {
+        long repo = jdbc.sql("select id from repo").query(Long.class).single();
+
+        for (String bad : new String[] {"code/hello", TEMP.resolve("not-there").toString()}) {
+            HttpResponse<String> rejected = post(project + "/repos/" + repo + "/folder", "folder", bad);
+
+            assertThat(rejected.statusCode()).as(bad).isEqualTo(422);
+            assertThat(rejected.body()).contains("There is no such folder");
+        }
+        assertThat(jdbc.sql("select local_folder from repo").query(String.class).optional()).isEmpty();
+
+        post(project + "/repos/" + repo + "/folder", "folder", TEMP.toString());
+        post(project + "/repos/" + repo + "/folder", "folder", " ");
+
+        assertThat(jdbc.sql("select local_folder from repo").query(String.class).optional()).isEmpty();
+        assertThat(post(project + "/repos/999/folder", "folder", "").statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void aJobHasNoIssueToContinue() throws Exception {
+        long run = startJob("master");
+        awaitFinished(run);
+
+        assertThat(get("/runs/" + run).body()).doesNotContain("/continue/");
+    }
+
     // --- A repo's base image ---
 
     @Test

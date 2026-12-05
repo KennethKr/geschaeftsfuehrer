@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Continue ' + ${repo.fullName()} + '#' + ${issue} + ' · Geschäftsführer')}"></head>
+<body>
+<nav th:replace="~{layout :: nav('projects')}"></nav>
+<main>
+    <div class="page-head">
+        <div class="grow">
+            <h1>Continue <a th:href="${repo.url()} + '/issues/' + ${issue}" th:text="${repo.fullName()} + '#' + ${issue}">owner/name#1</a></h1>
+        </div>
+        <a class="button" th:href="${claude}">Continue in Claude</a>
+    </div>
+    <div class="card" style="margin-top: 16px">
+        <p style="margin-top: 0">Claude opens <span th:if="${repo.localFolder()}">in <code th:text="${repo.localFolder()}">folder</code></span>
+            with this typed in, for you to send:</p>
+        <div class="result" th:text="${prompt}">prompt</div>
+        <p class="hint" th:unless="${repo.localFolder()}">This repo has no folder on this Mac yet, so Claude asks
+            where. Say where your checkout is under My folder, in the project's Settings.</p>
+    </div>
+</main>
+</body>
+</html>

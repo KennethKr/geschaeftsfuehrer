@@ -100,6 +100,11 @@
                                              th:placeholder="${defaultBase}"></label>
                     <button>Set</button>
                 </form>
+                <form class="inline" method="post" th:action="${reposUrl} + '/' + ${repo.id()} + '/folder'">
+                    <label>My folder <input name="folder" autocomplete="off" th:value="${repo.localFolder()}"
+                                            placeholder="/Users/you/code/repo" style="width: 18rem"></label>
+                    <button>Set</button>
+                </form>
                 <form class="inline" method="post" th:action="${reposUrl} + '/' + ${repo.id()} + '/rebuild'">
                     <button class="quiet" title="Build the agent's image again, on the base image as it is now">Rebuild</button>
                 </form>
@@ -123,12 +128,15 @@
         </form>
         <p class="problem" th:if="${repoProblem}" th:text="${repoProblem}">problem</p>
         <p class="problem" th:if="${imageProblem}" th:text="${imageProblem}">problem</p>
+        <p class="problem" th:if="${folderProblem}" th:text="${folderProblem}">problem</p>
         <p class="hint" th:if="${imageNote}" th:text="${imageNote}">note</p>
         <p class="hint">A repo's runs happen in a container built on its base image, with the agent's own tools
             added on top the first time. Name any Debian or Ubuntu based image that has what the repo needs to
             build and test, such as <code>maven:3-eclipse-temurin-21</code> or <code>golang:1</code>. Empty means
             <code th:text="${defaultBase}">node</code>. The image runs with your Claude login and the repo's
             code inside it, so name images you trust.</p>
+        <p class="hint">My folder is where you keep your own checkout of the repo on this Mac. "Continue in Claude"
+            on an issue opens Claude there. Empty means Claude asks where.</p>
     </section>
 </main>
 <span th:remove="all">
