@@ -80,6 +80,21 @@ open Claude's desktop app in your own checkout of the repo, with a prompt typed 
 issue and the agents' branch. Say where your checkout is under **My folder** in the project's Settings;
 without it Claude asks.
 
+## Agents that run the app
+
+An agent can be given the app's environment: tick **Its runs get: a phone and a database of its own** on the
+agent, or the box on the run form. Each run then gets, on a network of its own:
+
+- **A phone**, when the repo has an Android app: Android 14 in a container, which the agent drives with
+  adb. The agent can't become root on it, and only that run's agent can reach it.
+- **A database**, when the repo's default branch has a Supabase config: a Supabase stack started from the
+  repo, with the branch's migrations, seed and functions, and the default branch's `config.toml`.
+
+Both are thrown away when the run ends. How to build the app against them is the repo's own business, in
+its `CLAUDE.md`. Screenshots the agent saves are pushed to a `geschaeftsfuehrer/screenshots` branch of the
+repo and shown in its comment on the issue. Give the repo a development seed (`supabase/seed.sql`) with a
+test login and something to look at, or the agent starts from an empty database.
+
 ## Any language: a base image per repo
 
 Runs happen in a container. Out of the box it can build and test JavaScript, TypeScript and Python. For anything else, give the repo a **base image** on the project's Settings tab: an image that has what the repo needs to build and test.
