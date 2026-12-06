@@ -143,6 +143,7 @@ public class RunService {
         for (long runId : store.running()) {
             if (!stopRequests.containsKey(runId)) {
                 sandbox.stop(runId);
+                sandbox.removeNetwork(runId);
                 store.finish(runId, RunStatus.INTERRUPTED,
                         "Geschäftsführer restarted while this run was in progress. Nothing was sent to GitHub.", null);
             }
@@ -157,7 +158,12 @@ public class RunService {
             log.append(runId, "Run " + runId + ": " + request.skillName() + " on " + describe(request)
                     + ", as " + request.access().actingAs());
             Prepared prepared = prepare(runId, request);
-            Attempt attempt = converse(runId, request, prepared);
+            Attempt attempt;
+            try {
+                attempt = converse(runId, request, prepared);
+            } finally {
+                sandbox.removeNetwork(runId);
+            }
             status = attempt.verdict().status();
             detail = attempt.verdict().detail();
             if (status == RunStatus.SUCCEEDED) {
@@ -349,7 +355,7 @@ public class RunService {
 
         sandbox.ensureEngine(entry -> log.append(runId, entry));
         String image = sandbox.ensureImage(request.baseImage(), entry -> log.append(runId, entry));
-        sandbox.ensureNetwork(entry -> log.append(runId, entry));
+        sandbox.ensureNetwork(runId, entry -> log.append(runId, entry));
         log.append(runId, "Starting the agent in " + image + "…");
         return new Prepared(checkout, image, fresh, talk, latestComment);
     }

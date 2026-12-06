@@ -59,7 +59,7 @@ class DockerSandboxTest {
         DockerSandbox sandbox = sandbox(GENEROUS);
 
         sandbox.ensureImage(null, printed::add);
-        sandbox.ensureNetwork(printed::add);
+        sandbox.ensureNetwork(7, printed::add);
         sandbox.run(job, printed::add, () -> false);
 
         assertThat(docker.hosts()).isNotEmpty()
@@ -107,7 +107,7 @@ class DockerSandboxTest {
         List<String> command = DockerSandbox.runCommand("docker", job);
 
         assertThat(command).containsSubsequence("docker", "run", "--rm", "--name", "geschaeftsfuehrer-run-7");
-        assertThat(command).containsSubsequence("--network", "geschaeftsfuehrer-sandbox");
+        assertThat(command).containsSubsequence("--network", "geschaeftsfuehrer-run-7");
         assertThat(command).containsSubsequence("--volume", job.repo() + ":/repo");
         assertThat(command).containsSubsequence("--volume", job.input() + ":/geschaeftsfuehrer:ro");
         assertThat(command).containsSubsequence("--volume", job.skills() + ":/home/agent/.claude/skills:ro");
@@ -319,51 +319,63 @@ class DockerSandboxTest {
     // --- Network ---
 
     @Test
-    void theBridgesNameFitsInALinuxInterfaceNameOrTheNetworkCannotBeCreated() {
+    void eachRunGetsANetworkOfItsOwnWhoseBridgeNameFitsLinux() throws Exception {
+        sandbox(GENEROUS).ensureNetwork(123456789, printed::add);
+
         // Linux allows an interface name 15 characters; Docker answers "numerical result out of range" beyond that.
-        assertThat(DockerSandbox.BRIDGE).hasSizeLessThanOrEqualTo(15).matches("[a-z0-9-]+");
-        assertThat(DockerSandbox.FIREWALL).contains("-i " + DockerSandbox.BRIDGE + " ");
+        assertThat(docker.calls()).contains("network create geschaeftsfuehrer-run-123456789 --driver bridge"
+                + " --opt com.docker.network.bridge.name=gf-run123456789");
+        assertThat("gf-run123456789").hasSizeLessThanOrEqualTo(15);
     }
 
     @Test
-    void theFirewallIsAppliedBeforeEveryRunEvenWhenTheNetworkExists() throws Exception {
-        sandbox(GENEROUS).ensureNetwork(printed::add);
+    void theAgentRunsOnItsRunsNetwork() {
+        assertThat(DockerSandbox.runCommand("docker", job)).containsSubsequence("--network", "geschaeftsfuehrer-run-7");
+    }
+
+    @Test
+    void theFirewallIsAppliedBeforeEveryRun() throws Exception {
+        sandbox(GENEROUS).ensureNetwork(7, printed::add);
 
         // The firewall script spans several lines of the call log.
         assertThat(docker.calls()).filteredOn(call -> call.startsWith("network ") || call.startsWith("run ")).hasSize(2);
-        assertThat(docker.calls().get(0)).isEqualTo("network inspect geschaeftsfuehrer-sandbox");
         assertThat(docker.calls().get(1))
                 .startsWith("run --rm --network host --privileged --cap-add NET_ADMIN alpine:3 sh -ec ");
-        assertThat(printed).isEmpty();
     }
 
     @Test
-    void theFirewallDropsPrivateRangesButNotTheSandboxItself() {
+    void theFirewallDropsPrivateRangesForEveryRunsNetworkButLetsARunsContainersTalk() {
+        // Traffic between two runs' networks is dropped by Docker itself, which keeps networks apart.
         assertThat(DockerSandbox.FIREWALL).containsSubsequence(
-                "-d 192.168.219.0/24 -j RETURN",
+                "-o gf-run+ -j RETURN",
                 "-d 10.0.0.0/8 -j DROP",
                 "-d 172.16.0.0/12 -j DROP",
                 "-d 192.168.0.0/16 -j DROP",
                 "-d 169.254.0.0/16 -j DROP",
-                "-I DOCKER-USER -i gf-sandbox0 -j GESCHAEFTSFUEHRER-SANDBOX");
+                "-I DOCKER-USER -i gf-run+ -j GESCHAEFTSFUEHRER-SANDBOX");
     }
 
     @Test
-    void aMissingNetworkIsCreatedWithAKnownBridgeAndSubnet() throws Exception {
-        docker.flag("network-missing");
+    void aRunsNetworkIsRemovedAfterwards() throws Exception {
+        sandbox(GENEROUS).removeNetwork(7);
 
-        sandbox(GENEROUS).ensureNetwork(printed::add);
+        assertThat(docker.calls()).containsExactly("network rm geschaeftsfuehrer-run-7");
+    }
 
-        assertThat(docker.calls()).contains("network create geschaeftsfuehrer-sandbox --driver bridge --subnet 192.168.219.0/24"
-                + " --opt com.docker.network.bridge.name=gf-sandbox0");
-        assertThat(printed).containsExactly("Creating the sandbox network…");
+    @Test
+    void aNetworkThatCannotBeCreatedStopsTheRun() {
+        docker.flag("network-fails");
+
+        assertThatThrownBy(() -> sandbox(GENEROUS).ensureNetwork(7, printed::add))
+                .isInstanceOf(SandboxFailed.class).hasMessageContaining("Creating the run's network failed");
     }
 
     @Test
     void withoutTheFirewallNoRunIsStarted() {
         docker.flag("firewall-fails");
 
-        assertThatThrownBy(() -> sandbox(GENEROUS).ensureNetwork(printed::add))
+        assertThatThrownBy(() -> sandbox(GENEROUS).ensureNetwork(7, printed::add))
                 .isInstanceOf(SandboxFailed.class).hasMessageContaining("Blocking private networks");
+        assertThat(docker.calls()).contains("network rm geschaeftsfuehrer-run-7");
     }
 }

@@ -27,7 +27,7 @@ public final class TestDocker {
                     case "$1" in
                       image) [ -f "$D/image-missing" ] && exit 1; exit 0 ;;
                       build) echo "Step 1/1 : FROM fake"; [ -f "$D/build-fails" ] && exit 1; rm -f "$D/image-missing"; exit 0 ;;
-                      network) [ "$2" = inspect ] && [ -f "$D/network-missing" ] && exit 1; rm -f "$D/network-missing"; exit 0 ;;
+                      network) [ "$2" = create ] && [ -f "$D/network-fails" ] && { echo "Error response from daemon: pool overlaps"; exit 1; }; exit 0 ;;
                       stop) touch "$D/stop-requested"; exit 0 ;;
                       run)
                         case "$*" in *--privileged*) [ -f "$D/firewall-fails" ] && exit 1; exit 0 ;; esac

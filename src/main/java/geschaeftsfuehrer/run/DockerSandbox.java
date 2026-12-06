@@ -33,22 +33,27 @@ public class DockerSandbox {
 
     /** The image for repos that name no base image. */
     public static final String DEFAULT_IMAGE = image(null);
-    static final String NETWORK = "geschaeftsfuehrer-sandbox";
-    /** The network's interface on the Docker host. Linux allows such a name 15 characters, so it is short. */
-    static final String BRIDGE = "gf-sandbox0";
-    private static final String SUBNET = "192.168.219.0/24";
+    /**
+     * The start of every run network's interface name on the VM. Linux allows such a name 15
+     * characters, so it is short, and run numbers up to nine digits fit after it.
+     */
+    private static final String BRIDGE_PREFIX = "gf-run";
 
-    /** Drops traffic from sandbox containers to private ranges. The VM forgets it on restart. */
+    /**
+     * Drops traffic from run networks to private ranges, so an agent reaches the internet but not
+     * the Mac or its home network. Containers on the same run's network may talk; traffic between
+     * two runs' networks is dropped by Docker, which keeps networks apart. The VM forgets this on restart.
+     */
     static final String FIREWALL = String.join("\n",
             "apk add --no-cache iptables >/dev/null",
             "iptables -N GESCHAEFTSFUEHRER-SANDBOX 2>/dev/null || iptables -F GESCHAEFTSFUEHRER-SANDBOX",
-            "iptables -A GESCHAEFTSFUEHRER-SANDBOX -d " + SUBNET + " -j RETURN",
+            "iptables -A GESCHAEFTSFUEHRER-SANDBOX -o " + BRIDGE_PREFIX + "+ -j RETURN",
             "iptables -A GESCHAEFTSFUEHRER-SANDBOX -d 10.0.0.0/8 -j DROP",
             "iptables -A GESCHAEFTSFUEHRER-SANDBOX -d 172.16.0.0/12 -j DROP",
             "iptables -A GESCHAEFTSFUEHRER-SANDBOX -d 192.168.0.0/16 -j DROP",
             "iptables -A GESCHAEFTSFUEHRER-SANDBOX -d 169.254.0.0/16 -j DROP",
-            "iptables -C DOCKER-USER -i " + BRIDGE + " -j GESCHAEFTSFUEHRER-SANDBOX 2>/dev/null"
-                    + " || iptables -I DOCKER-USER -i " + BRIDGE + " -j GESCHAEFTSFUEHRER-SANDBOX");
+            "iptables -C DOCKER-USER -i " + BRIDGE_PREFIX + "+ -j GESCHAEFTSFUEHRER-SANDBOX 2>/dev/null"
+                    + " || iptables -I DOCKER-USER -i " + BRIDGE_PREFIX + "+ -j GESCHAEFTSFUEHRER-SANDBOX");
 
     /**
      * Headless runs end the moment the agent stops talking, so anything that waits for a later
@@ -155,17 +160,18 @@ public class DockerSandbox {
         }
     }
 
-    /** Makes sure the sandbox network exists and its firewall rules are in place. Call before every run. */
-    public void ensureNetwork(Consumer<String> log) throws SandboxFailed {
-        if (!docker("inspect network", line -> { }, "network", "inspect", NETWORK).ok()) {
-            log.accept("Creating the sandbox network…");
-            if (!docker("create network", log, "network", "create", NETWORK, "--driver", "bridge",
-                    "--subnet", SUBNET, "--opt", "com.docker.network.bridge.name=" + BRIDGE).ok()) {
-                throw new SandboxFailed("Creating the sandbox network failed.");
-            }
+    /**
+     * Creates the run's own network and puts the firewall in place. Everything the run starts sits on
+     * that network and nothing else does. Call before the run's containers start.
+     */
+    public void ensureNetwork(long runId, Consumer<String> log) throws SandboxFailed {
+        if (!docker("create network", log, "network", "create", network(runId), "--driver", "bridge",
+                "--opt", "com.docker.network.bridge.name=" + BRIDGE_PREFIX + runId).ok()) {
+            throw new SandboxFailed("Creating the run's network failed.");
         }
         if (!docker("firewall", log, "run", "--rm", "--network", "host", "--privileged", "--cap-add", "NET_ADMIN",
                 "alpine:3", "sh", "-ec", FIREWALL).ok()) {
+            removeNetwork(runId);
             throw new SandboxFailed("Blocking private networks for the sandbox failed, so the run was not started.");
         }
     }
@@ -224,6 +230,15 @@ public class DockerSandbox {
         return now - lastOutput > limits.silence().toNanos() ? End.WENT_SILENT : End.EXITED;
     }
 
+    /** Removes the run's network once nothing of the run is left on it. Harmless if it is already gone. */
+    public void removeNetwork(long runId) {
+        try {
+            docker("remove network", line -> { }, "network", "rm", network(runId));
+        } catch (SandboxFailed e) {
+            // No docker to ask means no network to remove.
+        }
+    }
+
     /** Asks the run's container to stop, and kills it after ten seconds. Harmless if it is already gone. */
     public void stop(long runId) {
         try {
@@ -255,10 +270,14 @@ public class DockerSandbox {
         return "geschaeftsfuehrer-run-" + runId;
     }
 
+    static String network(long runId) {
+        return "geschaeftsfuehrer-run-" + runId;
+    }
+
     static List<String> runCommand(String docker, Job job) {
         List<String> command = new ArrayList<>(List.of(docker, "run", "--rm",
                 "--name", containerName(job.runId()),
-                "--network", NETWORK,
+                "--network", network(job.runId()),
                 "--volume", job.repo() + ":/repo",
                 "--volume", job.input() + ":/geschaeftsfuehrer:ro",
                 "--volume", job.skills() + ":/home/agent/.claude/skills:ro",

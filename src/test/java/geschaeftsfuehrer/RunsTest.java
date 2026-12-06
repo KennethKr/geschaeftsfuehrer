@@ -150,9 +150,22 @@ class RunsTest extends AppTestBase {
         List<String> calls = DOCKER.calls().stream()
                 .filter(call -> call.matches("(image|network|run) .*")).toList();
         assertThat(calls.get(0)).isEqualTo("image inspect " + DockerSandbox.DEFAULT_IMAGE);
-        assertThat(calls.get(1)).isEqualTo("network inspect geschaeftsfuehrer-sandbox");
+        assertThat(calls.get(1)).startsWith("network create geschaeftsfuehrer-run-" + run + " ");
         assertThat(calls.get(2)).startsWith("run --rm --network host --privileged");
         assertThat(calls.get(3)).startsWith("run --rm --name geschaeftsfuehrer-run-" + run);
+        assertThat(calls.get(3)).contains("--network geschaeftsfuehrer-run-" + run + " ");
+    }
+
+    @Test
+    void aRunsNetworkIsRemovedWhenItEndsHoweverItEnds() throws Exception {
+        long succeeded = startRun(ISSUE_URL);
+        awaitFinished(succeeded);
+        DOCKER.flag("firewall-fails");
+        long failed = startRun(ISSUE_URL);
+        awaitFinished(failed);
+
+        eventually(() -> assertThat(DOCKER.calls()).contains("network rm geschaeftsfuehrer-run-" + succeeded,
+                "network rm geschaeftsfuehrer-run-" + failed));
     }
 
     // --- Runs that do not succeed send nothing to GitHub ---
@@ -373,7 +386,8 @@ class RunsTest extends AppTestBase {
         runService.closeInterruptedRuns();
 
         assertThat(get("/runs/" + run).body()).contains("Interrupted").contains("Geschäftsführer restarted");
-        assertThat(DOCKER.calls()).contains("stop --time 10 geschaeftsfuehrer-run-" + run);
+        assertThat(DOCKER.calls()).containsSubsequence("stop --time 10 geschaeftsfuehrer-run-" + run,
+                "network rm geschaeftsfuehrer-run-" + run);
     }
 
     @Test
