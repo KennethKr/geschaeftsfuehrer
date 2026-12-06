@@ -7,7 +7,7 @@ A local web UI and daemon for managing, scheduling and running Claude Code skill
 - [`docs/brief.md`](docs/brief.md): what we are building, the design decisions, and the build order.
 - [`CLAUDE.md`](CLAUDE.md): stack and conventions for Claude Code sessions in this repo.
 
-Status: slices 1 to 7 are built: projects, repos, skills, runs, jobs, agents, and the board watcher that makes column agents react by themselves. Agents work in any language a Docker image exists for: see [a base image per repo](#any-language-a-base-image-per-repo).
+Status: slices 1 to 8 are built: projects, repos, skills, runs, jobs, agents, the board watcher that makes column agents react by themselves, and agents that run the app with a phone and a database of their own (see [agents that run the app](#agents-that-run-the-app)). Agents work in any language a Docker image exists for: see [a base image per repo](#any-language-a-base-image-per-repo).
 
 ![The office: a Developer finishes an issue and walks it to the board, and the Reviewer sits down to review it](docs/img/office.gif)
 
