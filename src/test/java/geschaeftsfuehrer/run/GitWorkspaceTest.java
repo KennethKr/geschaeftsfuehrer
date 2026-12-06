@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -304,5 +305,22 @@ class GitWorkspaceTest {
 
         assertThat(git.fileOn(HELLO, "main", "README.md")).contains("# Hello-World\n");
         assertThat(git.fileOn(HELLO, "main", "supabase/config.toml")).isEmpty();
+    }
+
+    @Test
+    void screenshotsGoToABranchOfTheirOwnUnderTheRunAndEarlierRunsKeepTheirs() throws Exception {
+        git.checkOut(TOKEN, HELLO, "main", BRANCH, runDir);
+        Path seven = Files.createDirectories(temp.resolve("shots7"));
+        Files.write(seven.resolve("home.png"), new byte[] {1, 2, 3});
+        Path eight = Files.createDirectories(temp.resolve("shots8"));
+        Files.write(eight.resolve("tips.png"), new byte[] {4, 5});
+
+        git.pushScreenshots(TOKEN, HELLO, 7, List.of(seven.resolve("home.png")), "Agent", "agent@example.com");
+        git.pushScreenshots(TOKEN, HELLO, 8, List.of(eight.resolve("tips.png")), "Agent", "agent@example.com");
+
+        assertThat(TestGit.git(remote, "ls-tree", "-r", "--name-only", "geschaeftsfuehrer/screenshots").lines())
+                .containsExactly("run-7/home.png", "run-8/tips.png");
+        assertThat(TestGit.git(remote, "log", "--format=%an %s", "geschaeftsfuehrer/screenshots").lines())
+                .containsExactly("Agent Screenshots from run 8", "Agent Screenshots from run 7");
     }
 }

@@ -275,6 +275,26 @@ class RunsTest extends AppTestBase {
     }
 
     @Test
+    void screenshotsTheAgentSavesAreShownInItsCommentFromABranchOfTheirOwn() throws Exception {
+        androidBranch("geschaeftsfuehrer/issue-42");
+        DOCKER.agent("printf 'png' > \"$SCREENSHOTS/home.png\"; printf 'jpg' > \"$SCREENSHOTS/tips 1.jpg\";"
+                + " printf 'x' > \"$SCREENSHOTS/notes.txt\"");
+
+        long run = Long.parseLong(post(project + "/runs", "issue", ISSUE_URL, "skill", Long.toString(skill),
+                "environment", "true").uri().getPath().substring("/runs/".length()));
+        awaitFinished(run);
+
+        assertThat(TestGit.git(GIT_REMOTE, "ls-tree", "-r", "--name-only", "geschaeftsfuehrer/screenshots").lines())
+                .contains("run-" + run + "/home.png", "run-" + run + "/tips-1.jpg")
+                .doesNotContain("run-" + run + "/notes.txt");
+        String shots = "https://github.example/octocat/Hello-World/blob/geschaeftsfuehrer/screenshots/run-" + run + "/";
+        assertThat(posted("/issues/42/comments").body())
+                .contains("![home.png](" + shots + "home.png?raw=true)")
+                .contains("![tips-1.jpg](" + shots + "tips-1.jpg?raw=true)");
+        assertThat(Files.readString(DATA_DIR.resolve("runs/" + run + "/input/prompt.md"))).contains("/geschaeftsfuehrer-screenshots");
+    }
+
+    @Test
     void theAppsEnvironmentOnARepoWithNoAppStartsNothing() throws Exception {
         long run = Long.parseLong(post(project + "/runs", "issue", ISSUE_URL, "skill", Long.toString(skill),
                 "environment", "true").uri().getPath().substring("/runs/".length()));

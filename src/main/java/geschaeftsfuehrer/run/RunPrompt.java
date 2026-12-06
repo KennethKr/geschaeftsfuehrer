@@ -196,6 +196,8 @@ public final class RunPrompt {
                 - How to build the app is in the repo's own instructions (its CLAUDE.md or README). Build it for \
                 arm64: the phone is Android 14 on arm64, without Google Play services.
                 - You are not root on the phone, and do not need to be.
+                - Save the screenshots worth showing as PNG files in /geschaeftsfuehrer-screenshots, with names \
+                that say what they show. Up to ten are shown in your comment on the issue.
 
                 """;
     }

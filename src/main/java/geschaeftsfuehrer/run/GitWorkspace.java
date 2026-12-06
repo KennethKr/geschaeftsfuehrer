@@ -121,6 +121,44 @@ public class GitWorkspace {
         }
     }
 
+    /** The branch screenshots go to, apart from any work. */
+    public static final String SCREENSHOTS = "geschaeftsfuehrer/screenshots";
+
+    /**
+     * Puts screenshots on the repo's screenshot branch, under {@code run-<id>/}, and pushes it. The
+     * branch holds only screenshots and never meets a work branch. Answers each file's path there.
+     */
+    public List<String> pushScreenshots(TokenSource tokens, RepoRef repo, long runId, List<Path> files,
+            String authorName, String authorEmail) throws GitFailed {
+        Path kept = kept(repo);
+        String copy = "--git-dir=" + kept;
+        String ref = "refs/heads/" + SCREENSHOTS;
+        synchronized (locks.computeIfAbsent(kept, k -> new Object())) {
+            refresh(tokens, repo, kept);
+            Map<String, String> index = Map.of("GIT_INDEX_FILE", kept.resolve("screenshots.index").toString(),
+                    "GIT_AUTHOR_NAME", authorName, "GIT_AUTHOR_EMAIL", authorEmail,
+                    "GIT_COMMITTER_NAME", authorName, "GIT_COMMITTER_EMAIL", authorEmail);
+            boolean exists = run("rev-parse", Map.of(), null, copy, "rev-parse", "--verify", "--quiet", ref).ok();
+            gitWith("read-tree", index, copy, "read-tree", exists ? ref : "--empty");
+            List<String> paths = new ArrayList<>();
+            for (Path file : files) {
+                String path = "run-" + runId + "/" + file.getFileName();
+                String blob = git("hash-object", Map.of(), null, copy, "hash-object", "-w", file.toString()).strip();
+                gitWith("update-index", index, copy, "update-index", "--add", "--cacheinfo", "100644," + blob + "," + path);
+                paths.add(path);
+            }
+            String tree = gitWith("write-tree", index, copy, "write-tree").strip();
+            List<String> commit = new ArrayList<>(List.of(copy, "commit-tree", tree, "-m", "Screenshots from run " + runId));
+            if (exists) {
+                commit.addAll(List.of("-p", ref));
+            }
+            String made = gitWith("commit-tree", index, commit.toArray(String[]::new)).strip();
+            git("update-ref", Map.of(), null, copy, "update-ref", ref, made);
+            git("push", authentication(tokens.token()), null, copy, "push", "--quiet", url(repo), ref + ":" + ref);
+            return paths;
+        }
+    }
+
     /** Takes the agent's commits out of its clone. Answers how many there are. */
     public int collect(Checkout checkout) throws GitFailed {
         String ref = "refs/heads/" + checkout.branch();
@@ -179,7 +217,15 @@ public class GitWorkspace {
 
     private static String git(String step, Map<String, String> extra, Path directory, String... arguments)
             throws GitFailed {
-        Processes.Finished finished = run(step, extra, directory, arguments);
+        return checked(step, run(step, extra, Map.of(), directory, arguments));
+    }
+
+    /** Runs git with variables of its own, such as which index to use. */
+    private static String gitWith(String step, Map<String, String> variables, String... arguments) throws GitFailed {
+        return checked(step, run(step, Map.of(), variables, null, arguments));
+    }
+
+    private static String checked(String step, Processes.Finished finished) throws GitFailed {
         if (!finished.ok()) {
             throw new GitFailed("git " + step + " failed: " + finished.output().strip());
         }
@@ -188,10 +234,17 @@ public class GitWorkspace {
 
     private static Processes.Finished run(String step, Map<String, String> extra, Path directory,
             String... arguments) throws GitFailed {
+        return run(step, extra, Map.of(), directory, arguments);
+    }
+
+    private static Processes.Finished run(String step, Map<String, String> extra, Map<String, String> variables,
+            Path directory, String... arguments) throws GitFailed {
         List<String> command = new ArrayList<>(List.of("git"));
         command.addAll(List.of(arguments));
+        Map<String, String> environment = new HashMap<>(environment(extra));
+        environment.putAll(variables);
         try {
-            return Processes.run(command, environment(extra), directory);
+            return Processes.run(command, environment, directory);
         } catch (IOException e) {
             throw new GitFailed("git " + step + " could not start: " + e.getMessage());
         } catch (InterruptedException e) {

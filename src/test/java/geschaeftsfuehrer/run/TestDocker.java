@@ -37,10 +37,10 @@ public final class TestDocker {
                         printf '%%s' "$CLAUDE_CODE_OAUTH_TOKEN" > "$D/token-seen"
                         while [ $# -gt 0 ]; do
                           if [ "$1" = --volume ]; then case "$2" in /*) ;; *) echo "docker: Error response from daemon: \"${2%%%%:*}\" includes invalid characters for a local volume name. If you intended to pass a host directory, use absolute path"; exit 125 ;; esac; fi
-                          case "$2" in *:/repo) REPO="${2%%:/repo}" ;; *:/geschaeftsfuehrer:ro) INPUT="${2%%:/geschaeftsfuehrer:ro}" ;; *:/home/agent/.claude/skills:ro) SKILLS="${2%%:/home/agent/.claude/skills:ro}" ;; *:/geschaeftsfuehrer-issues) ISSUES="${2%%:/geschaeftsfuehrer-issues}" ;; *:/home/agent/.claude/projects) SESSIONS="${2%%:/home/agent/.claude/projects}" ;; ANDROID_SERIAL=*) ANDROID_SERIAL="${2#ANDROID_SERIAL=}" ;; SUPABASE_URL=*) SUPABASE_URL="${2#SUPABASE_URL=}" ;; SUPABASE_ANON_KEY=*) SUPABASE_ANON_KEY="${2#SUPABASE_ANON_KEY=}" ;; SUPABASE_DB_URL=*) SUPABASE_DB_URL="${2#SUPABASE_DB_URL=}" ;; GESCHAEFTSFUEHRER_RESUME=*) GESCHAEFTSFUEHRER_RESUME="${2#GESCHAEFTSFUEHRER_RESUME=}" ;; esac
+                          case "$2" in *:/repo) REPO="${2%%:/repo}" ;; *:/geschaeftsfuehrer:ro) INPUT="${2%%:/geschaeftsfuehrer:ro}" ;; *:/home/agent/.claude/skills:ro) SKILLS="${2%%:/home/agent/.claude/skills:ro}" ;; *:/geschaeftsfuehrer-issues) ISSUES="${2%%:/geschaeftsfuehrer-issues}" ;; *:/home/agent/.claude/projects) SESSIONS="${2%%:/home/agent/.claude/projects}" ;; ANDROID_SERIAL=*) ANDROID_SERIAL="${2#ANDROID_SERIAL=}" ;; *:/geschaeftsfuehrer-screenshots) SCREENSHOTS="${2%%:/geschaeftsfuehrer-screenshots}" ;; SUPABASE_URL=*) SUPABASE_URL="${2#SUPABASE_URL=}" ;; SUPABASE_ANON_KEY=*) SUPABASE_ANON_KEY="${2#SUPABASE_ANON_KEY=}" ;; SUPABASE_DB_URL=*) SUPABASE_DB_URL="${2#SUPABASE_DB_URL=}" ;; GESCHAEFTSFUEHRER_RESUME=*) GESCHAEFTSFUEHRER_RESUME="${2#GESCHAEFTSFUEHRER_RESUME=}" ;; esac
                           shift
                         done
-                        export D REPO INPUT SKILLS ISSUES SESSIONS GESCHAEFTSFUEHRER_RESUME ANDROID_SERIAL SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_DB_URL
+                        export D REPO INPUT SKILLS ISSUES SESSIONS GESCHAEFTSFUEHRER_RESUME ANDROID_SERIAL SCREENSHOTS SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_DB_URL
                         [ -f "$D/agent.sh" ] && { bash "$D/agent.sh" || exit $?; }
                         [ -f "$D/stream.jsonl" ] && cat "$D/stream.jsonl"
                         exit 0 ;;

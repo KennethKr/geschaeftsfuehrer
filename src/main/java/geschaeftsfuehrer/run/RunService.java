@@ -384,6 +384,8 @@ public class RunService {
             Files.createDirectories(directory.resolve("issues")).toFile().setWritable(true, false);
             if (environment.phone()) {
                 AdbKey.write(directory.resolve("input"));
+                // The agent saves its screenshots here as another user, so anyone may write.
+                Files.createDirectories(directory.resolve("screenshots")).toFile().setWritable(true, false);
             }
             if (environment.database()) {
                 stack.prepare(runId, directory, checkout.repo(), environment.supabaseConfig());
@@ -439,7 +441,8 @@ public class RunService {
                 directory.resolve("skills"), directory.resolve("issues"), request.model(),
                 request.access().authorName(), request.access().authorEmail(),
                 talk == null ? null : new DockerSandbox.Conversation(talk.directory(), talk.resume()),
-                prepared.environment().phone(), prepared.database());
+                prepared.environment().phone(), prepared.database(),
+                prepared.environment().phone() ? directory.resolve("screenshots") : null);
     }
 
     /**
@@ -456,7 +459,8 @@ public class RunService {
             Closing closing = Closing.of(result);
             closing.reaction().ifPresent(reaction ->
                     react(runId, request, onIssue.issue().number(), prepared.latestComment(), reaction));
-            String words = closing.comment().orElse("") + (pullRequest == null ? "" : "\n\nPull request: " + pullRequest);
+            String words = closing.comment().orElse("") + (pullRequest == null ? "" : "\n\nPull request: " + pullRequest)
+                    + screenshots(runId, request);
             if (!words.isBlank()) {
                 comment = answer(request.access().github().createComment(request.repo(), onIssue.issue().number(),
                                 words.strip() + "\n\n" + continueLink(request.repoId(), onIssue.issue().number())
@@ -476,6 +480,35 @@ public class RunService {
             store.filed(runId, draft.title(), raised.url());
             log.append(runId, "Raised: " + raised.url());
             board.ifPresent(found -> log.append(runId, onBoard(request, found, raised)));
+        }
+    }
+
+    /** The most screenshots one comment shows, and the largest one it takes. */
+    private static final int MOST_SCREENSHOTS = 10;
+    private static final long LARGEST_SCREENSHOT = 5L * 1024 * 1024;
+
+    /**
+     * The screenshots the agent saved, pushed to the repo's screenshot branch, as pictures for its
+     * comment. Screenshots that cannot be pushed are said in the log and left out; the run still counts.
+     */
+    private String screenshots(long runId, RunRequest request) {
+        List<Path> pictures = Screenshots.in(log.directory(runId).resolve("screenshots"), MOST_SCREENSHOTS, LARGEST_SCREENSHOT);
+        if (pictures.isEmpty()) {
+            return "";
+        }
+        try {
+            List<String> paths = git.pushScreenshots(request.access().git(), request.repo(), runId, pictures,
+                    request.access().authorName(), request.access().authorEmail());
+            log.append(runId, "Pushed " + paths.size() + " screenshot(s) to " + GitWorkspace.SCREENSHOTS + ".");
+            String web = environment.getProperty("geschaeftsfuehrer.github.web-url", "https://github.com")
+                    + "/" + request.repo().owner() + "/" + request.repo().name() + "/blob/" + GitWorkspace.SCREENSHOTS + "/";
+            StringBuilder shown = new StringBuilder("\n\n");
+            paths.forEach(path -> shown.append("![").append(path.substring(path.indexOf('/') + 1)).append("](")
+                    .append(web).append(path).append("?raw=true)\n"));
+            return shown.toString();
+        } catch (GitFailed e) {
+            log.append(runId, "The screenshots could not be pushed, so the comment goes without them. " + e.getMessage());
+            return "";
         }
     }
 

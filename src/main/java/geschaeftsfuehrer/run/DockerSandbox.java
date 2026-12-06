@@ -75,17 +75,21 @@ public class DockerSandbox {
     /**
      * What a container needs: the clone to work in, the prompt, the skills, somewhere to leave
      * issue drafts, the model to run on (null leaves that to the CLI), whose name its commits carry,
-     * whether a phone of its own runs beside it, and the database of its own, or null.
+     * whether a phone of its own runs beside it, the database of its own or null, and where it
+     * saves screenshots, or null.
      */
     public record Job(long runId, String image, Path repo, Path input, Path skills, Path issues, String model,
             String authorName, String authorEmail, Conversation conversation, boolean phone,
-            SupabaseStack.Started database) {
+            SupabaseStack.Started database, Path screenshots) {
 
         public Job(long runId, String image, Path repo, Path input, Path skills, Path issues, String model,
                 String authorName, String authorEmail, Conversation conversation, boolean phone) {
-            this(runId, image, repo, input, skills, issues, model, authorName, authorEmail, conversation, phone, null);
+            this(runId, image, repo, input, skills, issues, model, authorName, authorEmail, conversation, phone, null, null);
         }
     }
+
+    /** Where the agent saves screenshots, inside its container. */
+    static final String SCREENSHOTS = "/geschaeftsfuehrer-screenshots";
 
     /**
      * A conversation the agent's session is kept in, so a later run can continue it.
@@ -373,6 +377,9 @@ public class DockerSandbox {
         if (job.phone()) {
             // adb sends these commands to the run's phone, and signs in with the run's key, which sits in the input.
             command.addAll(List.of("--env", "ANDROID_SERIAL=phone:5555", "--env", "ADB_VENDOR_KEYS=/geschaeftsfuehrer/" + AdbKey.PRIVATE));
+        }
+        if (job.screenshots() != null) {
+            command.addAll(List.of("--volume", job.screenshots() + ":" + SCREENSHOTS));
         }
         if (job.database() != null) {
             command.addAll(List.of("--env", "SUPABASE_URL=" + job.database().url(),
