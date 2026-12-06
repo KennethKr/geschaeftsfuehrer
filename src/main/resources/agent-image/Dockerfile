@@ -18,6 +18,25 @@ RUN apt-get update \
         postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
+# Google ships some Android build tools, such as aapt2, for Intel Linux only. On ARM machines the
+# VM runs them through emulation, which needs Intel system libraries in the image. Ubuntu keeps
+# those on another mirror than its ARM packages; Debian keeps both on one.
+RUN [ "$(dpkg --print-architecture)" = arm64 ] || exit 0; \
+    . /etc/os-release; \
+    if [ "$ID" = ubuntu ] && [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
+        sed -i 's/^Types: deb$/Types: deb\nArchitectures: arm64/' /etc/apt/sources.list.d/ubuntu.sources \
+        && printf 'Types: deb\nURIs: http://archive.ubuntu.com/ubuntu/\nSuites: %s %s-updates\nComponents: main\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
+            "$VERSION_CODENAME" "$VERSION_CODENAME" > /etc/apt/sources.list.d/amd64.sources; \
+    elif [ "$ID" = ubuntu ]; then \
+        sed -i 's/^deb /deb [arch=arm64] /' /etc/apt/sources.list \
+        && printf 'deb [arch=amd64] http://archive.ubuntu.com/ubuntu %s main\ndeb [arch=amd64] http://archive.ubuntu.com/ubuntu %s-updates main\n' \
+            "$VERSION_CODENAME" "$VERSION_CODENAME" >> /etc/apt/sources.list; \
+    fi; \
+    dpkg --add-architecture amd64 \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends libc6:amd64 libstdc++6:amd64 zlib1g:amd64 \
+    && rm -rf /var/lib/apt/lists/*
+
 # A Node only the Claude CLI uses, out of the way of whichever Node the repo itself needs.
 # Pinned, so runs do not change behaviour when a new release lands. Bump deliberately.
 ARG NODE_VERSION=22.23.5
