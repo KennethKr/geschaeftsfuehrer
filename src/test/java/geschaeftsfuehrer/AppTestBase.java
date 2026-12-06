@@ -27,6 +27,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import geschaeftsfuehrer.agent.BoardWatcher;
 import geschaeftsfuehrer.github.GitHubStub;
+import geschaeftsfuehrer.run.TestColima;
 import geschaeftsfuehrer.run.TestDocker;
 import geschaeftsfuehrer.run.TestGit;
 
@@ -44,6 +45,7 @@ public abstract class AppTestBase {
     static final Path DATA_DIR = TEMP.resolve("data");
     static final GitHubStub GITHUB = new GitHubStub();
     static final TestDocker DOCKER = new TestDocker(TEMP.resolve("docker"));
+    static final TestColima COLIMA = new TestColima(TEMP.resolve("colima"));
     /** Stands in for GitHub's git side. Its default branch matches the recorded repo answer. */
     static final Path GIT_REMOTE = TEMP.resolve("github/octocat/Hello-World.git");
     static final String GIT_URL = TestGit.remote(TEMP.resolve("github"), "octocat", "Hello-World", "master");
@@ -63,6 +65,8 @@ public abstract class AppTestBase {
         registry.add("geschaeftsfuehrer.github.git-url", () -> GIT_URL);
         // Never start a real container from tests.
         registry.add("geschaeftsfuehrer.docker.command", DOCKER::command);
+        // Never start a real VM from tests.
+        registry.add("geschaeftsfuehrer.colima.command", COLIMA::command);
         registry.add("geschaeftsfuehrer.runs.max-duration", () -> "30s");
         registry.add("geschaeftsfuehrer.runs.max-silence", () -> "2s");
         registry.add("geschaeftsfuehrer.github.web-url", () -> "https://github.example");
@@ -91,6 +95,7 @@ public abstract class AppTestBase {
         token = TOKEN;
         claudeToken = CLAUDE_TOKEN;
         DOCKER.reset();
+        COLIMA.reset();
         // With nothing left to watch, a look forgets what the last test's boards had wrong with them.
         watcher.look(java.time.Instant.now());
     }

@@ -8,7 +8,7 @@ Local daemon with a web UI that schedules and runs Claude Code skills against Gi
 - SQLite in a single file under `data/`. Schema changes go through Flyway migrations, never by hand.
 - UI: server-rendered Thymeleaf templates with htmx; Alpine.js only for small client-side widgets. No separate frontend build unless the brief changes. The one exception is the office (`static/office/`): a self-contained canvas script, still with no build step. It only draws; who is in which room is decided in `web/Office.java` and tested there.
 - Live updates and run logs: server-sent events.
-- Agents run as `docker run` containers with the Claude CLI in headless mode. The daemon reads the CLI's JSON event stream.
+- Agents run as `docker run` containers with the Claude CLI in headless mode, in Geschäftsführer's own Colima VM, which mounts only `data/`. The daemon reads the CLI's JSON event stream.
 - Run logs are files under `data/runs/`; the database stores only their paths.
 
 ## Layout
@@ -41,5 +41,5 @@ Tests that drive the whole app over HTTP sit in the top package; unit tests sit 
 
 - Build in the slices listed in `docs/brief.md`, in order. Each slice should leave the app runnable.
 - Test with `mvn test`. Poller and trigger logic need unit tests with recorded GitHub responses; do not call the live API from tests.
-- Do not start Docker containers or write to GitHub from tests.
+- Do not start Docker containers or the Colima VM, or write to GitHub, from tests.
 - Reference implementation for sandboxing, token passing and event-stream parsing: formann's `framework/runner/run-the-queue.sh` and `framework/runner/README.md`.

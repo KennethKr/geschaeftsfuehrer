@@ -38,7 +38,7 @@ public class DockerSandbox {
     static final String BRIDGE = "gf-sandbox0";
     private static final String SUBNET = "192.168.219.0/24";
 
-    /** Drops traffic from sandbox containers to private ranges. Docker Desktop forgets it on restart. */
+    /** Drops traffic from sandbox containers to private ranges. The VM forgets it on restart. */
     static final String FIREWALL = String.join("\n",
             "apk add --no-cache iptables >/dev/null",
             "iptables -N GESCHAEFTSFUEHRER-SANDBOX 2>/dev/null || iptables -F GESCHAEFTSFUEHRER-SANDBOX",
@@ -91,12 +91,19 @@ public class DockerSandbox {
     private final Path dataDir;
     private final TokenSource claudeToken;
     private final Limits limits;
+    private final Colima colima;
 
-    public DockerSandbox(String docker, Path dataDir, TokenSource claudeToken, Limits limits) {
+    public DockerSandbox(String docker, Path dataDir, TokenSource claudeToken, Limits limits, Colima colima) {
         this.docker = docker;
         this.dataDir = dataDir;
         this.claudeToken = claudeToken;
         this.limits = limits;
+        this.colima = colima;
+    }
+
+    /** Makes sure the VM runs happen in is up. Call before anything else docker is asked to do for a run. */
+    public void ensureEngine(Consumer<String> log) throws SandboxFailed {
+        colima.ensureRunning(log);
     }
 
     /**
@@ -174,7 +181,9 @@ public class DockerSandbox {
         Process container;
         try {
             // The token goes into the docker client's environment; `--env NAME` passes it on by name only.
-            container = Processes.start(runCommand(docker, job), Map.of("CLAUDE_CODE_OAUTH_TOKEN", token), null);
+            Map<String, String> environment = new java.util.HashMap<>(colima.environment());
+            environment.put("CLAUDE_CODE_OAUTH_TOKEN", token);
+            container = Processes.start(runCommand(docker, job), environment, null);
         } catch (IOException e) {
             throw new SandboxFailed("Docker could not be started: " + e.getMessage());
         }
@@ -281,7 +290,7 @@ public class DockerSandbox {
         List<String> command = new ArrayList<>(List.of(docker));
         command.addAll(List.of(arguments));
         try {
-            return Processes.run(command, Map.of(), null, log);
+            return Processes.run(command, colima.environment(), null, log);
         } catch (IOException e) {
             throw new SandboxFailed("Docker could not be started (" + step + "): " + e.getMessage());
         } catch (InterruptedException e) {

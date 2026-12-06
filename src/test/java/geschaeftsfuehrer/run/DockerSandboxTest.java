@@ -29,12 +29,14 @@ class DockerSandboxTest {
     Path temp;
 
     TestDocker docker;
+    TestColima colima;
     Job job;
     final List<String> printed = new ArrayList<>();
 
     @BeforeEach
     void job() throws Exception {
         docker = new TestDocker(temp.resolve("docker"));
+        colima = new TestColima(temp.resolve("colima"));
         job = new Job(7, DockerSandbox.DEFAULT_IMAGE,
                 Files.createDirectories(temp.resolve("run/repo")),
                 Files.createDirectories(temp.resolve("run/input")),
@@ -43,10 +45,35 @@ class DockerSandboxTest {
     }
 
     DockerSandbox sandbox(Limits limits) {
-        return new DockerSandbox(docker.command(), temp.resolve("data"), () -> Optional.of(TOKEN), limits);
+        return new DockerSandbox(docker.command(), temp.resolve("data"), () -> Optional.of(TOKEN), limits, vm());
+    }
+
+    Colima vm() {
+        return new Colima(colima.command(), temp.resolve("data"), 24, temp.resolve("home"));
     }
 
     // --- Running ---
+
+    @Test
+    void everyDockerCallGoesToGeschaeftsfuehrersOwnVm() throws Exception {
+        DockerSandbox sandbox = sandbox(GENEROUS);
+
+        sandbox.ensureImage(null, printed::add);
+        sandbox.ensureNetwork(printed::add);
+        sandbox.run(job, printed::add, () -> false);
+
+        assertThat(docker.hosts()).isNotEmpty()
+                .allMatch(host -> host.equals("unix://" + temp.resolve("home/.colima/geschaeftsfuehrer/docker.sock")));
+    }
+
+    @Test
+    void theVmIsMadeReadyBeforeAnythingElse() throws Exception {
+        colima.flag("stopped");
+
+        sandbox(GENEROUS).ensureEngine(printed::add);
+
+        assertThat(colima.calls()).anyMatch(call -> call.startsWith("start geschaeftsfuehrer"));
+    }
 
     @Test
     void handsOverEveryLineTheAgentPrintsAndItsExitCode() throws Exception {
@@ -157,7 +184,7 @@ class DockerSandboxTest {
 
     @Test
     void withoutAClaudeTokenNothingIsStarted() {
-        DockerSandbox tokenless = new DockerSandbox(docker.command(), temp.resolve("data"), Optional::empty, GENEROUS);
+        DockerSandbox tokenless = new DockerSandbox(docker.command(), temp.resolve("data"), Optional::empty, GENEROUS, vm());
 
         assertThatThrownBy(() -> tokenless.run(job, printed::add, () -> false))
                 .isInstanceOf(SandboxFailed.class)
@@ -170,7 +197,7 @@ class DockerSandboxTest {
     @Test
     void aMissingDockerCommandIsReported() {
         DockerSandbox noDocker = new DockerSandbox(temp.resolve("no-such-docker").toString(), temp.resolve("data"),
-                () -> Optional.of(TOKEN), GENEROUS);
+                () -> Optional.of(TOKEN), GENEROUS, vm());
 
         assertThatThrownBy(() -> noDocker.run(job, printed::add, () -> false))
                 .isInstanceOf(SandboxFailed.class).hasMessageContaining("Docker could not be started");

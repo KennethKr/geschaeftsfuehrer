@@ -347,6 +347,7 @@ public class RunService {
             throw new RunFailed("Could not write the run's input: " + e.getMessage());
         }
 
+        sandbox.ensureEngine(entry -> log.append(runId, entry));
         String image = sandbox.ensureImage(request.baseImage(), entry -> log.append(runId, entry));
         sandbox.ensureNetwork(entry -> log.append(runId, entry));
         log.append(runId, "Starting the agent in " + image + "…");

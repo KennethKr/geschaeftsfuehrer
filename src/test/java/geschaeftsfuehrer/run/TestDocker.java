@@ -23,6 +23,7 @@ public final class TestDocker {
                     #!/bin/bash
                     D='%s'
                     printf '%%s\\n' "$*" >> "$D/calls.log"
+                    printf '%%s\\n' "$DOCKER_HOST" >> "$D/hosts.log"
                     case "$1" in
                       image) [ -f "$D/image-missing" ] && exit 1; exit 0 ;;
                       build) echo "Step 1/1 : FROM fake"; [ -f "$D/build-fails" ] && exit 1; rm -f "$D/image-missing"; exit 0 ;;
@@ -78,6 +79,11 @@ public final class TestDocker {
 
     public List<String> calls() {
         return lines("calls.log");
+    }
+
+    /** The DOCKER_HOST each call was made with. */
+    public List<String> hosts() {
+        return lines("hosts.log");
     }
 
     public String tokenSeenByContainer() {

@@ -20,8 +20,16 @@ public class RunConfig {
     }
 
     @Bean
+    Colima colima(@Value("${geschaeftsfuehrer.colima.command}") String colima,
+            @Value("${geschaeftsfuehrer.data-dir}") Path dataDir,
+            @Value("${geschaeftsfuehrer.colima.memory-gb}") int memoryGb) {
+        return new Colima(colima, dataDir, memoryGb, Path.of(System.getProperty("user.home")));
+    }
+
+    @Bean
     DockerSandbox dockerSandbox(@Value("${geschaeftsfuehrer.docker.command}") String docker,
-            @Value("${geschaeftsfuehrer.data-dir}") Path dataDir, ClaudeToken claudeToken, Limits limits) {
-        return new DockerSandbox(docker, dataDir, claudeToken::token, limits);
+            @Value("${geschaeftsfuehrer.data-dir}") Path dataDir, ClaudeToken claudeToken, Limits limits,
+            Colima colima) {
+        return new DockerSandbox(docker, dataDir, claudeToken::token, limits, colima);
     }
 }

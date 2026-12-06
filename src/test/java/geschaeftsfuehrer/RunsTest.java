@@ -221,6 +221,29 @@ class RunsTest extends AppTestBase {
     }
 
     @Test
+    void aRunStartsGeschaeftsfuehrersVmWhenItIsNotRunning() throws Exception {
+        COLIMA.flag("stopped");
+
+        long run = startRun(ISSUE_URL);
+        awaitFinished(run);
+
+        assertThat(COLIMA.calls()).anyMatch(call -> call.startsWith("start geschaeftsfuehrer")
+                && call.endsWith("--mount " + DATA_DIR.toAbsolutePath() + ":w"));
+        assertThat(get("/runs/" + run).body()).contains("Succeeded").contains("Starting Geschäftsführer&#39;s Colima VM");
+    }
+
+    @Test
+    void withoutItsVmTheAgentIsNotStarted() throws Exception {
+        COLIMA.flag("stopped").flag("start-fails");
+
+        long run = startRun(ISSUE_URL);
+        awaitFinished(run);
+
+        assertThat(get("/runs/" + run).body()).contains("Failed").contains("Colima VM could not be started");
+        assertThat(DOCKER.calls()).isEmpty();
+    }
+
+    @Test
     void withoutTheFirewallTheAgentIsNotStarted() throws Exception {
         DOCKER.flag("firewall-fails");
 
