@@ -273,7 +273,9 @@ public class DockerSandbox {
                 "--network-alias", "phone", "--privileged",
                 "--volume", "/dev/null:/system/xbin/su:ro",
                 "--volume", publicKey + ":/data/misc/adb/adb_keys:ro",
-                PHONE_IMAGE, "ro.debuggable=0", "ro.secure=1").ok()) {
+                // A phone the size most people have today: 411 × 914 dp, like a Pixel.
+                PHONE_IMAGE, "ro.debuggable=0", "ro.secure=1", "androidboot.redroid_width=1080",
+                "androidboot.redroid_height=2400", "androidboot.redroid_dpi=420").ok()) {
             removePhone(runId);
             throw new EnvironmentFailed("The phone could not be started.");
         }

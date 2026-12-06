@@ -327,7 +327,7 @@ class DockerSandboxTest {
         assertThat(docker.calls()).anyMatch(call -> call.equals("run --detach --name geschaeftsfuehrer-run-7-phone"
                 + " --network geschaeftsfuehrer-run-7 --network-alias phone --privileged"
                 + " --volume /dev/null:/system/xbin/su:ro --volume " + key + ":/data/misc/adb/adb_keys:ro "
-                + DockerSandbox.PHONE_IMAGE + " ro.debuggable=0 ro.secure=1"));
+                + DockerSandbox.PHONE_IMAGE + " ro.debuggable=0 ro.secure=1 androidboot.redroid_width=1080 androidboot.redroid_height=2400 androidboot.redroid_dpi=420"));
         assertThat(docker.calls()).contains("exec geschaeftsfuehrer-run-7-phone /system/bin/getprop sys.boot_completed");
         assertThat(printed).contains("Starting the run's phone…", "The phone is up.");
     }
