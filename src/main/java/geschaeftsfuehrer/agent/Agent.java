@@ -9,10 +9,12 @@ package geschaeftsfuehrer.agent;
  * @param remembers on a column: each run on an issue continues the conversation of the last
  * @param workingColumn on a column: the column it takes an issue to as it starts on it, or null
  * @param lastDueAt the latest scheduled moment already dealt with, as an ISO instant
+ * @param appEnvironment whether its runs get a phone and a database of their own, when the repo has an app
  */
 public record Agent(long id, long projectId, String name, long skillId, String skillName, String instructions, String model,
         String kind, Long repoId, String repo, String branch, String cron, String boardColumn, boolean enabled,
-        int failures, String disabledReason, String lastDueAt, boolean eager, boolean remembers, String workingColumn) {
+        int failures, String disabledReason, String lastDueAt, boolean eager, boolean remembers, String workingColumn,
+        boolean appEnvironment) {
 
     static final String SCHEDULE = "schedule";
     static final String STATE = "state";
@@ -29,7 +31,7 @@ public record Agent(long id, long projectId, String name, long skillId, String s
     public AgentForm form() {
         return new AgentForm(name, skillId, instructions, model == null ? "" : model, kind, repoId,
                 branch == null ? "" : branch, cron == null ? "" : cron, boardColumn == null ? "" : boardColumn, workingColumn == null ? "" : workingColumn,
-                eager, remembers,
+                eager, remembers, appEnvironment,
                 java.util.List.of());
     }
 }

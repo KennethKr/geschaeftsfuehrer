@@ -181,6 +181,25 @@ public final class RunPrompt {
         return prompt;
     }
 
+    /** What an agent with a phone of its own needs to know about it. */
+    public static String phone() {
+        return """
+                ## Your phone
+
+                An Android phone of your own runs beside you for this run, and is thrown away when the run ends.
+
+                - Connect with `adb connect phone:5555`. adb already holds the only key the phone accepts, and \
+                `ANDROID_SERIAL` points at it, so plain `adb` commands go to this phone.
+                - Install the app with `adb install -r <apk>`. Start it with `adb shell monkey -p <package> 1`. \
+                Tap with `adb shell input tap X Y`, type with `adb shell input text`, and look with \
+                `adb exec-out screencap -p > /tmp/screen.png`, then read the picture.
+                - How to build the app is in the repo's own instructions (its CLAUDE.md or README). Build it for \
+                arm64: the phone is Android 14 on arm64, without Google Play services.
+                - You are not root on the phone, and do not need to be.
+
+                """;
+    }
+
     private static void block(StringBuilder prompt, String kind, String boundary, String heading, String text) {
         prompt.append("----- BEGIN ").append(kind).append(' ').append(boundary).append(' ').append(heading)
                 .append(" -----\n")

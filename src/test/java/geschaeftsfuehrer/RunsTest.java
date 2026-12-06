@@ -245,6 +245,69 @@ class RunsTest extends AppTestBase {
         assertThat(get("/runs/" + run).body()).contains("Succeeded").contains("Starting Geschäftsführer&#39;s Colima VM");
     }
 
+    // --- The app's environment ---
+
+    @Test
+    void aRunWithTheAppsEnvironmentOnARepoWithAnAndroidAppGetsAPhoneOfItsOwn() throws Exception {
+        androidBranch("with-android");
+        DOCKER.agent("printf '%s' \"$ANDROID_SERIAL\" > \"$D/serial-seen\"");
+
+        HttpResponse<String> started = post(project + "/runs", "branch", "with-android", "skill", Long.toString(skill),
+                "environment", "true");
+        long run = Long.parseLong(started.uri().getPath().substring("/runs/".length()));
+        awaitFinished(run);
+
+        Path input = DATA_DIR.resolve("runs/" + run + "/input");
+        assertThat(DOCKER.calls()).containsSubsequence(
+                "network create geschaeftsfuehrer-run-" + run + " --driver bridge --opt com.docker.network.bridge.name=gf-run" + run,
+                "run --detach --name geschaeftsfuehrer-run-" + run + "-phone --network geschaeftsfuehrer-run-" + run
+                        + " --network-alias phone --privileged --volume /dev/null:/system/xbin/su:ro --volume "
+                        + input.toAbsolutePath().resolve("adbkey.pub") + ":/data/misc/adb/adb_keys:ro "
+                        + DockerSandbox.PHONE_IMAGE + " ro.debuggable=0 ro.secure=1",
+                "exec geschaeftsfuehrer-run-" + run + "-phone /system/bin/getprop sys.boot_completed");
+        assertThat(DOCKER.calls()).containsSubsequence("rm --force geschaeftsfuehrer-run-" + run + "-phone",
+                "network rm geschaeftsfuehrer-run-" + run);
+        assertThat(DOCKER.file("serial-seen")).isEqualTo("phone:5555");
+        assertThat(input.resolve("adbkey")).exists();
+        assertThat(Files.readString(input.resolve("prompt.md"))).contains("## Your phone")
+                .contains("adb connect phone:5555").contains("screencap");
+        assertThat(get("/runs/" + run).body()).contains("Succeeded").contains("The phone is up.");
+    }
+
+    @Test
+    void theAppsEnvironmentOnARepoWithNoAppStartsNothing() throws Exception {
+        long run = Long.parseLong(post(project + "/runs", "issue", ISSUE_URL, "skill", Long.toString(skill),
+                "environment", "true").uri().getPath().substring("/runs/".length()));
+        awaitFinished(run);
+
+        assertThat(DOCKER.calls()).noneMatch(call -> call.contains("--network-alias phone"));
+        assertThat(Files.readString(DATA_DIR.resolve("runs/" + run + "/input/prompt.md"))).doesNotContain("## Your phone");
+    }
+
+    @Test
+    void withoutTheTickBoxThereIsNoPhone() throws Exception {
+        androidBranch("with-android");
+
+        long run = startJob("with-android");
+        awaitFinished(run);
+
+        assertThat(DOCKER.calls()).noneMatch(call -> call.contains("--network-alias phone"));
+    }
+
+    @Test
+    void aPhoneThatWillNotStartFailsTheRunBeforeTheAgentStarts() throws Exception {
+        androidBranch("with-android");
+        DOCKER.flag("phone-fails");
+
+        long run = Long.parseLong(post(project + "/runs", "branch", "with-android", "skill", Long.toString(skill),
+                "environment", "true").uri().getPath().substring("/runs/".length()));
+        awaitFinished(run);
+
+        assertThat(get("/runs/" + run).body()).contains("Failed").contains("The phone could not be started");
+        assertThat(DOCKER.calls()).noneMatch(call -> call.startsWith("run --rm --name geschaeftsfuehrer-run-"));
+        assertThat(DOCKER.calls()).contains("network rm geschaeftsfuehrer-run-" + run);
+    }
+
     @Test
     void withoutItsVmTheAgentIsNotStarted() throws Exception {
         COLIMA.flag("stopped").flag("start-fails");

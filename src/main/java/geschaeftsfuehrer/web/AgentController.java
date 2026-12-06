@@ -198,7 +198,7 @@ public class AgentController {
                 one(typed, "model"), one(typed, "kind"), id(typed.getFirst("repo")), one(typed, "branch"),
                 one(typed, "cron"), one(typed, "boardColumn"), one(typed, "workingColumn"),
                 Boolean.parseBoolean(one(typed, "eager")),
-                Boolean.parseBoolean(one(typed, "remembers")), rules);
+                Boolean.parseBoolean(one(typed, "remembers")), Boolean.parseBoolean(one(typed, "appEnvironment")), rules);
     }
 
     private static String one(MultiValueMap<String, String> typed, String field) {

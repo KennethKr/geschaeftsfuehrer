@@ -14,7 +14,7 @@ RUN command -v apt-get >/dev/null \
     || { echo "This base image has no apt-get. Geschäftsführer needs a Debian or Ubuntu based image." >&2; exit 1; }
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl git jq ripgrep python3 python3-venv xz-utils \
+    && apt-get install -y --no-install-recommends ca-certificates curl git jq ripgrep python3 python3-venv xz-utils adb \
     && rm -rf /var/lib/apt/lists/*
 
 # A Node only the Claude CLI uses, out of the way of whichever Node the repo itself needs.

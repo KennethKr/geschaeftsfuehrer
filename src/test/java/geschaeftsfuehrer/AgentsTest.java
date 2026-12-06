@@ -513,6 +513,32 @@ class AgentsTest extends AppTestBase {
     }
 
     @Test
+    void anAgentCanBeGivenTheAppsEnvironment() {
+        post(agents, "name", "Barmen", "skill", "" + skill, "kind", "schedule", "repo", "" + repo, "cron", MONDAYS,
+                "appEnvironment", "true");
+
+        assertThat(jdbc.sql("select app_environment from agent where name = 'Barmen'").query(Boolean.class).single()).isTrue();
+        assertThat(get("/agents/" + agentId("Barmen")).body())
+                .contains("<option value=\"true\" selected=\"selected\">A phone and a database of its own");
+    }
+
+    @Test
+    void anEnvironmentThatWillNotStartIsNotHeldAgainstTheAgent() throws Exception {
+        androidBranch("with-android");
+        DOCKER.flag("phone-fails");
+        post(agents, "name", "Barmen", "skill", "" + skill, "kind", "schedule", "repo", "" + repo, "cron", MONDAYS,
+                "branch", "with-android", "appEnvironment", "true");
+        long agent = agentId("Barmen");
+
+        long run = runNow(agent);
+        awaitRuns();
+
+        assertThat(get("/runs/" + run).body()).contains("Failed").contains("The phone could not be started");
+        Thread.sleep(200);
+        assertThat(failures(agent)).isZero();
+    }
+
+    @Test
     void runsStartedByHandFromTheProjectPageTouchNoAgent() throws Exception {
         createSweep("Sweep", MONDAYS);
         DOCKER.stream("stream-auth-failed.jsonl");

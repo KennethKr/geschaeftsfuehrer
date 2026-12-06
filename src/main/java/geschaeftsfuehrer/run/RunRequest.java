@@ -34,11 +34,15 @@ public record RunRequest(long projectId, long repoId, RepoRef repo, String baseI
      *
      * @param extraInstructions the agent's own instructions on top of the skill's; empty when none
      * @param remembers         whether its runs on an issue continue one conversation
+     * @param appEnvironment    whether the run gets a phone and a database of its own, when the repo has an app
      */
-    public record Starter(Long agentId, String agentName, String extraInstructions, boolean remembers) {
+    public record Starter(Long agentId, String agentName, String extraInstructions, boolean remembers,
+            boolean appEnvironment) {
 
-        /** A run started by hand from the project page. */
-        public static final Starter NONE = new Starter(null, null, "", false);
+        /** A run started by hand from the project page, with or without the app's environment. */
+        public static Starter byHand(boolean appEnvironment) {
+            return new Starter(null, null, "", false, appEnvironment);
+        }
     }
 
     /** What a run works on. */

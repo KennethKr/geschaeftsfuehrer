@@ -31,6 +31,13 @@ public class DockerSandbox {
     /** What a repo's runs are built on when the repo names nothing: Node, for JavaScript and TypeScript. */
     public static final String DEFAULT_BASE = "node:22-bookworm-slim";
 
+    /**
+     * The phone a run gets: Android 14 as a container. It has to run privileged, so the agent is kept
+     * from becoming root in it: a production-style build refuses adb root, su is blocked, and adb
+     * accepts only the run's own key.
+     */
+    public static final String PHONE_IMAGE = "redroid/redroid:14.0.0_64only-latest";
+
     /** The image for repos that name no base image. */
     public static final String DEFAULT_IMAGE = image(null);
     /**
@@ -67,10 +74,11 @@ public class DockerSandbox {
 
     /**
      * What a container needs: the clone to work in, the prompt, the skills, somewhere to leave
-     * issue drafts, the model to run on (null leaves that to the CLI), and whose name its commits carry.
+     * issue drafts, the model to run on (null leaves that to the CLI), whose name its commits carry,
+     * and whether a phone of its own runs beside it.
      */
     public record Job(long runId, String image, Path repo, Path input, Path skills, Path issues, String model,
-            String authorName, String authorEmail, Conversation conversation) {}
+            String authorName, String authorEmail, Conversation conversation, boolean phone) {}
 
     /**
      * A conversation the agent's session is kept in, so a later run can continue it.
@@ -79,7 +87,16 @@ public class DockerSandbox {
      */
     public record Conversation(Path directory, String resume) {}
 
-    public record Limits(Duration total, Duration silence) {}
+    /**
+     * How long a run may take in total, how long the agent may be silent, and how long a phone may
+     * take to finish starting.
+     */
+    public record Limits(Duration total, Duration silence, Duration phoneBoot) {
+
+        public Limits(Duration total, Duration silence) {
+            this(total, silence, Duration.ofMinutes(2));
+        }
+    }
 
     public enum End { EXITED, STOPPED, TIMED_OUT, WENT_SILENT }
 
@@ -230,9 +247,57 @@ public class DockerSandbox {
         return now - lastOutput > limits.silence().toNanos() ? End.WENT_SILENT : End.EXITED;
     }
 
-    /** Removes the run's network once nothing of the run is left on it. Harmless if it is already gone. */
+    /**
+     * Starts the run's phone on the run's network, where the agent finds it as {@code phone}, and waits
+     * for it to finish starting. Only the holder of the key whose public half is {@code publicKey} can drive it.
+     */
+    public void startPhone(long runId, Path publicKey, Consumer<String> log) throws SandboxFailed {
+        log.accept("Starting the run's phone…");
+        if (!docker("start phone", log, "run", "--detach", "--name", phone(runId), "--network", network(runId),
+                "--network-alias", "phone", "--privileged",
+                "--volume", "/dev/null:/system/xbin/su:ro",
+                "--volume", publicKey + ":/data/misc/adb/adb_keys:ro",
+                PHONE_IMAGE, "ro.debuggable=0", "ro.secure=1").ok()) {
+            removePhone(runId);
+            throw new EnvironmentFailed("The phone could not be started.");
+        }
+        long deadline = System.nanoTime() + limits.phoneBoot().toNanos();
+        while (!booted(runId)) {
+            if (System.nanoTime() > deadline) {
+                removePhone(runId);
+                throw new EnvironmentFailed("The phone did not finish starting within " + limits.phoneBoot().toSeconds() + " seconds.");
+            }
+            pause();
+        }
+        log.accept("The phone is up.");
+    }
+
+    private boolean booted(long runId) throws SandboxFailed {
+        Processes.Finished answer = docker("phone started?", line -> { },
+                "exec", phone(runId), "/system/bin/getprop", "sys.boot_completed");
+        return answer.ok() && answer.output().strip().equals("1");
+    }
+
+    private static void pause() throws SandboxFailed {
+        try {
+            Thread.sleep(500);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new SandboxFailed("Interrupted while the phone was starting.");
+        }
+    }
+
+    private void removePhone(long runId) throws SandboxFailed {
+        docker("remove phone", line -> { }, "rm", "--force", phone(runId));
+    }
+
+    /**
+     * Removes what the run started beside the agent, then the run's network. Harmless for what is
+     * already gone or was never started.
+     */
     public void removeNetwork(long runId) {
         try {
+            removePhone(runId);
             docker("remove network", line -> { }, "network", "rm", network(runId));
         } catch (SandboxFailed e) {
             // No docker to ask means no network to remove.
@@ -274,6 +339,10 @@ public class DockerSandbox {
         return "geschaeftsfuehrer-run-" + runId;
     }
 
+    static String phone(long runId) {
+        return containerName(runId) + "-phone";
+    }
+
     static List<String> runCommand(String docker, Job job) {
         List<String> command = new ArrayList<>(List.of(docker, "run", "--rm",
                 "--name", containerName(job.runId()),
@@ -293,6 +362,10 @@ public class DockerSandbox {
         if (job.model() != null) {
             // As a variable, not a flag in the shell line below, so its value can never become a command.
             command.addAll(List.of("--env", "ANTHROPIC_MODEL=" + job.model()));
+        }
+        if (job.phone()) {
+            // adb sends these commands to the run's phone, and signs in with the run's key, which sits in the input.
+            command.addAll(List.of("--env", "ANDROID_SERIAL=phone:5555", "--env", "ADB_VENDOR_KEYS=/geschaeftsfuehrer/" + AdbKey.PRIVATE));
         }
         if (job.conversation() != null) {
             command.addAll(List.of("--volume", job.conversation().directory() + ":/home/agent/.claude/projects"));

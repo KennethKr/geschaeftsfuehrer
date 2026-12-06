@@ -22,7 +22,7 @@ import geschaeftsfuehrer.run.DockerSandbox.SandboxFailed;
 
 class DockerSandboxTest {
 
-    static final Limits GENEROUS = new Limits(Duration.ofSeconds(30), Duration.ofSeconds(30));
+    static final Limits GENEROUS = new Limits(Duration.ofSeconds(30), Duration.ofSeconds(30), Duration.ofSeconds(1));
     static final String TOKEN = "sk-ant-oat01-test-claude-token";
 
     @TempDir
@@ -41,7 +41,7 @@ class DockerSandboxTest {
                 Files.createDirectories(temp.resolve("run/repo")),
                 Files.createDirectories(temp.resolve("run/input")),
                 Files.createDirectories(temp.resolve("run/skills")),
-                Files.createDirectories(temp.resolve("run/issues")), null, "Geschäftsführer", "geschaeftsfuehrer@users.noreply.github.com", null);
+                Files.createDirectories(temp.resolve("run/issues")), null, "Geschäftsführer", "geschaeftsfuehrer@users.noreply.github.com", null, false);
     }
 
     DockerSandbox sandbox(Limits limits) {
@@ -121,7 +121,7 @@ class DockerSandboxTest {
 
     @Test
     void aChosenModelReachesTheAgentThroughTheEnvironmentAndNoChoiceLeavesItToTheCli() {
-        Job onHaiku = new Job(7, job.image(), job.repo(), job.input(), job.skills(), job.issues(), "haiku", "Geschäftsführer", "s@example.com", null);
+        Job onHaiku = new Job(7, job.image(), job.repo(), job.input(), job.skills(), job.issues(), "haiku", "Geschäftsführer", "s@example.com", null, false);
 
         assertThat(DockerSandbox.runCommand("docker", onHaiku)).containsSubsequence("--env", "ANTHROPIC_MODEL=haiku");
         assertThat(DockerSandbox.runCommand("docker", onHaiku).getLast()).doesNotContain("haiku");
@@ -131,9 +131,9 @@ class DockerSandboxTest {
     @Test
     void aConversationIsKeptInItsOwnFolderAndTheSessionToContinueGoesThroughTheEnvironment() {
         Job starting = new Job(7, job.image(), job.repo(), job.input(), job.skills(), job.issues(), null, "Geschäftsführer",
-                "s@example.com", new DockerSandbox.Conversation(temp.resolve("sessions/3"), null));
+                "s@example.com", new DockerSandbox.Conversation(temp.resolve("sessions/3"), null), false);
         Job continuing = new Job(7, job.image(), job.repo(), job.input(), job.skills(), job.issues(), null, "Geschäftsführer",
-                "s@example.com", new DockerSandbox.Conversation(temp.resolve("sessions/3"), "abc-123"));
+                "s@example.com", new DockerSandbox.Conversation(temp.resolve("sessions/3"), "abc-123"), false);
 
         assertThat(DockerSandbox.runCommand("docker", starting))
                 .containsSubsequence("--volume", temp.resolve("sessions/3") + ":/home/agent/.claude/projects")
@@ -150,7 +150,7 @@ class DockerSandboxTest {
     @Test
     void theAgentsCommitsCarryTheNameOfWhoeverTheRunActsAs() {
         Job asBot = new Job(7, job.image(), job.repo(), job.input(), job.skills(), job.issues(), null,
-                "geschaeftsfuehrer-acme[bot]", "55555+geschaeftsfuehrer-acme[bot]@users.noreply.github.com", null);
+                "geschaeftsfuehrer-acme[bot]", "55555+geschaeftsfuehrer-acme[bot]@users.noreply.github.com", null, false);
 
         assertThat(DockerSandbox.runCommand("docker", asBot))
                 .containsSubsequence("--env", "GIT_AUTHOR_NAME=geschaeftsfuehrer-acme[bot]")
@@ -174,7 +174,7 @@ class DockerSandboxTest {
 
     @Test
     void theStandInRefusesRelativeFoldersLikeRealDockerDoes() throws Exception {
-        Job relative = new Job(7, DockerSandbox.DEFAULT_IMAGE, Path.of("data/runs/7/repo"), job.input(), job.skills(), job.issues(), null, "Geschäftsführer", "s@example.com", null);
+        Job relative = new Job(7, DockerSandbox.DEFAULT_IMAGE, Path.of("data/runs/7/repo"), job.input(), job.skills(), job.issues(), null, "Geschäftsführer", "s@example.com", null, false);
 
         Exit exit = sandbox(GENEROUS).run(relative, printed::add, () -> false);
 
@@ -316,6 +316,55 @@ class DockerSandboxTest {
         assertThat(docker.calls()).containsExactly("image rm " + DockerSandbox.image("golang:1"));
     }
 
+    // --- The phone ---
+
+    @Test
+    void aRunsPhoneSitsOnItsNetworkAsPhoneAndOnlyItsRunsKeyMayDriveIt() throws Exception {
+        Path key = Files.writeString(temp.resolve("adbkey.pub"), "KEY geschaeftsfuehrer\n");
+
+        sandbox(GENEROUS).startPhone(7, key, printed::add);
+
+        assertThat(docker.calls()).anyMatch(call -> call.equals("run --detach --name geschaeftsfuehrer-run-7-phone"
+                + " --network geschaeftsfuehrer-run-7 --network-alias phone --privileged"
+                + " --volume /dev/null:/system/xbin/su:ro --volume " + key + ":/data/misc/adb/adb_keys:ro "
+                + DockerSandbox.PHONE_IMAGE + " ro.debuggable=0 ro.secure=1"));
+        assertThat(docker.calls()).contains("exec geschaeftsfuehrer-run-7-phone /system/bin/getprop sys.boot_completed");
+        assertThat(printed).contains("Starting the run's phone…", "The phone is up.");
+    }
+
+    @Test
+    void aPhoneThatWillNotStartOrBootSaysSoAndIsRemoved() {
+        Path key = temp.resolve("adbkey.pub");
+        docker.flag("phone-never-boots");
+
+        assertThatThrownBy(() -> sandbox(GENEROUS).startPhone(7, key, printed::add))
+                .isInstanceOf(EnvironmentFailed.class).hasMessageContaining("The phone did not finish starting");
+        assertThat(docker.calls()).contains("rm --force geschaeftsfuehrer-run-7-phone");
+
+        docker.reset();
+        docker.flag("phone-fails");
+        assertThatThrownBy(() -> sandbox(GENEROUS).startPhone(7, key, printed::add))
+                .isInstanceOf(EnvironmentFailed.class).hasMessageContaining("The phone could not be started");
+    }
+
+    @Test
+    void anAgentWithAPhoneIsToldWhereItIsAndGetsItsRunsKey() {
+        Job withPhone = new Job(job.runId(), job.image(), job.repo(), job.input(), job.skills(), job.issues(), null,
+                job.authorName(), job.authorEmail(), null, true);
+
+        assertThat(DockerSandbox.runCommand("docker", withPhone)).containsSubsequence(
+                "--env", "ANDROID_SERIAL=phone:5555", "--env", "ADB_VENDOR_KEYS=/geschaeftsfuehrer/adbkey");
+        assertThat(DockerSandbox.runCommand("docker", job)).noneMatch(part -> part.startsWith("ANDROID_SERIAL"));
+    }
+
+    @Test
+    void tearingARunDownRemovesItsPhoneBeforeItsNetwork() throws Exception {
+        sandbox(GENEROUS).removeNetwork(7);
+
+        assertThat(docker.calls()).containsExactly("rm --force geschaeftsfuehrer-run-7-phone",
+                "network rm geschaeftsfuehrer-run-7");
+    }
+
     // --- Network ---
 
     @Test
@@ -353,13 +402,6 @@ class DockerSandboxTest {
                 "-d 192.168.0.0/16 -j DROP",
                 "-d 169.254.0.0/16 -j DROP",
                 "-I DOCKER-USER -i gf-run+ -j GESCHAEFTSFUEHRER-SANDBOX");
-    }
-
-    @Test
-    void aRunsNetworkIsRemovedAfterwards() throws Exception {
-        sandbox(GENEROUS).removeNetwork(7);
-
-        assertThat(docker.calls()).containsExactly("network rm geschaeftsfuehrer-run-7");
     }
 
     @Test

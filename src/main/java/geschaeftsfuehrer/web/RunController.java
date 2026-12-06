@@ -64,7 +64,8 @@ public class RunController {
             @RequestParam(name = "repo", required = false) Long repoId,
             @RequestParam(defaultValue = "") String branch,
             @RequestParam(name = "skill", required = false) Long skillId,
-            @RequestParam(name = "model", defaultValue = "") String runsOn, Model model,
+            @RequestParam(name = "model", defaultValue = "") String runsOn,
+            @RequestParam(defaultValue = "false") boolean environment, Model model,
             HttpServletResponse response) {
         Project project = existing(projects.project(projectId));
         try {
@@ -76,7 +77,7 @@ public class RunController {
                     : RunTargets.onIssue(github, issue, repos);
             Run run = service.start(new RunRequest(projectId, where.repo().id(), where.repo().ref(),
                     where.repo().baseImage(), RunTargets.modelFor(runsOn, skill.model()), where.target(),
-                    skill.name(), skill.description(), skill.instructions(), "manual", RunRequest.Starter.NONE,
+                    skill.name(), skill.description(), skill.instructions(), "manual", RunRequest.Starter.byHand(environment),
                     identity.accessFor(project, where.repo().owner())));
             return "redirect:/runs/" + run.id();
         } catch (RunTargets.Rejected rejected) {

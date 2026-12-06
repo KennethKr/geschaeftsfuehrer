@@ -79,7 +79,8 @@ public class RunService {
      * @param conversation  the conversation this run takes part in, or null for an agent that does not remember
      * @param latestComment the newest comment on the issue that is not Geschäftsführer's own; 0 when there is none
      */
-    private record Prepared(Checkout checkout, String image, String fresh, Talk conversation, long latestComment) {}
+    private record Prepared(Checkout checkout, String image, String fresh, Talk conversation, long latestComment,
+            AppEnvironment environment) {}
 
     /**
      * A remembering agent's conversation on the issue, as this run found it.
@@ -154,12 +155,19 @@ public class RunService {
         RunStatus status = RunStatus.FAILED;
         String detail = null;
         String result = null;
+        boolean environmentFailed = false;
         try {
             log.append(runId, "Run " + runId + ": " + request.skillName() + " on " + describe(request)
                     + ", as " + request.access().actingAs());
             Prepared prepared = prepare(runId, request);
             Attempt attempt;
             try {
+                sandbox.ensureNetwork(runId, entry -> log.append(runId, entry));
+                if (prepared.environment().phone()) {
+                    sandbox.startPhone(runId, log.directory(runId).resolve("input").resolve(AdbKey.PUBLIC).toAbsolutePath(),
+                            entry -> log.append(runId, entry));
+                }
+                log.append(runId, "Starting the agent in " + prepared.image() + "…");
                 attempt = converse(runId, request, prepared);
             } finally {
                 sandbox.removeNetwork(runId);
@@ -172,6 +180,10 @@ public class RunService {
                         : attempt.outcome().text().strip();
                 deliver(runId, request, prepared, result);
             }
+        } catch (EnvironmentFailed e) {
+            status = RunStatus.FAILED;
+            detail = e.getMessage() + " The run's own environment would not start, which is not held against the agent.";
+            environmentFailed = true;
         } catch (RunFailed | GitFailed | SandboxFailed e) {
             status = RunStatus.FAILED;
             detail = e.getMessage();
@@ -185,7 +197,7 @@ public class RunService {
             detail = "Unexpected error: " + e;
         } finally {
             log.append(runId, status.label() + "." + (detail == null ? "" : " " + detail));
-            store.finish(runId, status, detail, result);
+            store.finish(runId, status, detail, result, environmentFailed);
             stopRequests.remove(runId);
             log.close(runId);
             store.run(runId).ifPresent(this::tellListeners);
@@ -229,7 +241,7 @@ public class RunService {
         AtomicReference<AgentEvent.Outcome> outcome = new AtomicReference<>();
         AtomicReference<String> session = new AtomicReference<>();
         AtomicBoolean worked = new AtomicBoolean();
-        Exit exit = sandbox.run(job(runId, request, prepared.image(), prepared.checkout(), talk), line -> {
+        Exit exit = sandbox.run(job(runId, request, prepared, talk), line -> {
             log.raw(runId, line);
             AgentEvent event = AgentEvents.read(line);
             event.lines().forEach(entry -> log.append(runId, entry));
@@ -343,21 +355,29 @@ public class RunService {
                 prompt = fresh;
             }
         }
-        write(runId, prompt);
+        AppEnvironment environment = request.starter().appEnvironment() ? AppEnvironment.of(checkout.repo()) : AppEnvironment.NONE;
+        String aboutTheEnvironment = environment.phone() ? RunPrompt.phone() : "";
+        write(runId, prompt + aboutTheEnvironment);
+        writeInput(directory, request, environment);
+
+        sandbox.ensureEngine(entry -> log.append(runId, entry));
+        String image = sandbox.ensureImage(request.baseImage(), entry -> log.append(runId, entry));
+        return new Prepared(checkout, image, fresh + aboutTheEnvironment, talk, latestComment, environment);
+    }
+
+    /** The skill, a folder for issue drafts, and the key to the run's phone when it has one. */
+    private static void writeInput(Path directory, RunRequest request, AppEnvironment environment) throws RunFailed {
         try {
             SkillFile.write(directory.resolve("skills"), request.skillName(), request.skillDescription(),
                     request.skillInstructions());
             // The agent writes its issue drafts here as another user, so anyone may write.
             Files.createDirectories(directory.resolve("issues")).toFile().setWritable(true, false);
+            if (environment.phone()) {
+                AdbKey.write(directory.resolve("input"));
+            }
         } catch (IOException e) {
             throw new RunFailed("Could not write the run's input: " + e.getMessage());
         }
-
-        sandbox.ensureEngine(entry -> log.append(runId, entry));
-        String image = sandbox.ensureImage(request.baseImage(), entry -> log.append(runId, entry));
-        sandbox.ensureNetwork(runId, entry -> log.append(runId, entry));
-        log.append(runId, "Starting the agent in " + image + "…");
-        return new Prepared(checkout, image, fresh, talk, latestComment);
     }
 
     private Checkout checkOut(long runId, RunRequest request, String baseBranch, String branch) throws GitFailed {
@@ -374,12 +394,13 @@ public class RunService {
         return new Workspace(checkout.branch(), checkout.baseBranch(), checkout.continued());
     }
 
-    private Job job(long runId, RunRequest request, String image, Checkout checkout, Talk talk) {
+    private Job job(long runId, RunRequest request, Prepared prepared, Talk talk) {
         Path directory = log.directory(runId);
-        return new Job(runId, image, checkout.repo(), directory.resolve("input"),
+        return new Job(runId, prepared.image(), prepared.checkout().repo(), directory.resolve("input"),
                 directory.resolve("skills"), directory.resolve("issues"), request.model(),
                 request.access().authorName(), request.access().authorEmail(),
-                talk == null ? null : new DockerSandbox.Conversation(talk.directory(), talk.resume()));
+                talk == null ? null : new DockerSandbox.Conversation(talk.directory(), talk.resume()),
+                prepared.environment().phone());
     }
 
     /**

@@ -118,9 +118,14 @@ public class RunStore {
 
     /** Ends a run. A run that has already ended keeps its first ending. */
     void finish(long id, RunStatus status, String detail, String result) {
-        change("update run set status = ?, detail = ?, result = ?,"
+        finish(id, status, detail, result, false);
+    }
+
+    /** Ends a run, saying whether it failed because its environment would not start. */
+    void finish(long id, RunStatus status, String detail, String result, boolean environmentFailed) {
+        change("update run set status = ?, detail = ?, result = ?, environment_failed = ?,"
                 + " finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
-                + " where id = ? and status = 'running'", status.stored(), detail, result, id);
+                + " where id = ? and status = 'running'", status.stored(), detail, result, environmentFailed ? 1 : 0, id);
     }
 
     private void change(String sql, Object... values) {
@@ -135,7 +140,8 @@ public class RunStore {
                 RunStatus.ofStored(row.getString("status")), row.getString("detail"), row.getString("result"),
                 row.getString("comment_url"), row.getString("pull_request_url"), row.getString("branch"),
                 row.getString("started_at"), row.getString("finished_at"), (Long) longOrNull(row, "agent_id"),
-                row.getString("agent_name"), row.getString("acted_as"), row.getString("memory"));
+                row.getString("agent_name"), row.getString("acted_as"), row.getString("memory"),
+                row.getBoolean("environment_failed"));
     }
 
     private static Long longOrNull(ResultSet row, String column) throws SQLException {

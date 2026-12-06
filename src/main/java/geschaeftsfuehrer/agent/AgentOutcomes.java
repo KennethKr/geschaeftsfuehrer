@@ -25,7 +25,11 @@ public class AgentOutcomes implements RunListener {
         }
         switch (run.status()) {
             case SUCCEEDED -> agents.succeeded(run.agentId());
-            case FAILED, TIMED_OUT -> agents.failed(run.agentId(), run.detail());
+            case FAILED, TIMED_OUT -> {
+                if (!run.environmentFailed()) {
+                    agents.failed(run.agentId(), run.detail());
+                }
+            }
             default -> { }
         }
     }

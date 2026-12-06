@@ -15,10 +15,11 @@ import geschaeftsfuehrer.run.ModelName;
  * @param workingColumn on a column: where it takes an issue as it starts on it; empty for nowhere
  * @param eager     on a column: do not wait for the issue to go quiet
  * @param remembers on a column: continue the conversation on each issue
+ * @param appEnvironment its runs get a phone and a database of their own, when the repo has an app
  */
 public record AgentForm(String name, Long skillId, String instructions, String model, String kind, Long repoId,
         String branch, String cron, String boardColumn, String workingColumn, boolean eager, boolean remembers,
-        List<Rule> rules) {
+        boolean appEnvironment, List<Rule> rules) {
 
     public static final AgentForm EMPTY = new AgentForm("", null, "", "", Agent.SCHEDULE, null, "", "", "");
 
@@ -64,12 +65,12 @@ public record AgentForm(String name, Long skillId, String instructions, String m
 
     public AgentForm(String name, Long skillId, String instructions, String model, String kind, Long repoId,
             String branch, String cron, String boardColumn) {
-        this(name, skillId, instructions, model, kind, repoId, branch, cron, boardColumn, "", false, false, List.of());
+        this(name, skillId, instructions, model, kind, repoId, branch, cron, boardColumn, "", false, false, false, List.of());
     }
 
     public AgentForm withRules(Map<String, String> statusToColumn) {
         return new AgentForm(name, skillId, instructions, model, kind, repoId, branch, cron, boardColumn, workingColumn, eager,
-                remembers,
+                remembers, appEnvironment,
                 statusToColumn.entrySet().stream().map(rule -> new Rule(rule.getKey(), rule.getValue())).toList());
     }
 

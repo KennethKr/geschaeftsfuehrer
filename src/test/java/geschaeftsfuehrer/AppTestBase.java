@@ -69,6 +69,7 @@ public abstract class AppTestBase {
         registry.add("geschaeftsfuehrer.colima.command", COLIMA::command);
         registry.add("geschaeftsfuehrer.runs.max-duration", () -> "30s");
         registry.add("geschaeftsfuehrer.runs.max-silence", () -> "2s");
+        registry.add("geschaeftsfuehrer.runs.phone-boot", () -> "1s");
         registry.add("geschaeftsfuehrer.github.web-url", () -> "https://github.example");
         // Tests move time themselves by calling the agent clock.
         registry.add("geschaeftsfuehrer.agents.clock", () -> "false");
@@ -98,6 +99,18 @@ public abstract class AppTestBase {
         COLIMA.reset();
         // With nothing left to watch, a look forgets what the last test's boards had wrong with them.
         watcher.look(java.time.Instant.now());
+    }
+
+    /** Puts a branch with an Android app on the test remote. */
+    static void androidBranch(String branch) throws IOException {
+        Path work = TEMP.resolve("work-" + branch + "-" + System.nanoTime());
+        TestGit.git(TEMP, "clone", "--quiet", GIT_REMOTE.toString(), work.toString());
+        TestGit.git(work, "checkout", "--quiet", "-b", branch);
+        Path manifest = work.resolve("app/android/app/src/main/AndroidManifest.xml");
+        Files.createDirectories(manifest.getParent());
+        Files.writeString(manifest, "<manifest/>\n");
+        TestGit.commit(work, "Add an Android app");
+        TestGit.git(work, "push", "--quiet", "--force", "origin", branch);
     }
 
     /** Waits until no run is in progress. */

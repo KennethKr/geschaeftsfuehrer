@@ -37,6 +37,8 @@
                                      th:value="${typedBranch}"></label>
                 <button class="primary">Run now</button>
             </div>
+            <label class="inline"><input type="checkbox" name="environment" value="true"> With a phone and a database
+                of its own, when the repo has an app</label>
             <p class="problem" th:if="${runProblem}" th:text="${runProblem}">problem</p>
         </form>
     </div>

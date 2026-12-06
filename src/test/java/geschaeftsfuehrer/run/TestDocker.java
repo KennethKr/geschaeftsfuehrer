@@ -29,15 +29,17 @@ public final class TestDocker {
                       build) echo "Step 1/1 : FROM fake"; [ -f "$D/build-fails" ] && exit 1; rm -f "$D/image-missing"; exit 0 ;;
                       network) [ "$2" = create ] && [ -f "$D/network-fails" ] && { echo "Error response from daemon: pool overlaps"; exit 1; }; exit 0 ;;
                       stop) touch "$D/stop-requested"; exit 0 ;;
+                      exec) [ -f "$D/phone-never-boots" ] && exit 1; echo 1; exit 0 ;;
                       run)
+                        case "$*" in *--network-alias?phone*) [ -f "$D/phone-fails" ] && { echo "Unable to find image"; exit 125; }; exit 0 ;; esac
                         case "$*" in *--privileged*) [ -f "$D/firewall-fails" ] && exit 1; exit 0 ;; esac
                         printf '%%s' "$CLAUDE_CODE_OAUTH_TOKEN" > "$D/token-seen"
                         while [ $# -gt 0 ]; do
                           if [ "$1" = --volume ]; then case "$2" in /*) ;; *) echo "docker: Error response from daemon: \"${2%%%%:*}\" includes invalid characters for a local volume name. If you intended to pass a host directory, use absolute path"; exit 125 ;; esac; fi
-                          case "$2" in *:/repo) REPO="${2%%:/repo}" ;; *:/geschaeftsfuehrer:ro) INPUT="${2%%:/geschaeftsfuehrer:ro}" ;; *:/home/agent/.claude/skills:ro) SKILLS="${2%%:/home/agent/.claude/skills:ro}" ;; *:/geschaeftsfuehrer-issues) ISSUES="${2%%:/geschaeftsfuehrer-issues}" ;; *:/home/agent/.claude/projects) SESSIONS="${2%%:/home/agent/.claude/projects}" ;; GESCHAEFTSFUEHRER_RESUME=*) GESCHAEFTSFUEHRER_RESUME="${2#GESCHAEFTSFUEHRER_RESUME=}" ;; esac
+                          case "$2" in *:/repo) REPO="${2%%:/repo}" ;; *:/geschaeftsfuehrer:ro) INPUT="${2%%:/geschaeftsfuehrer:ro}" ;; *:/home/agent/.claude/skills:ro) SKILLS="${2%%:/home/agent/.claude/skills:ro}" ;; *:/geschaeftsfuehrer-issues) ISSUES="${2%%:/geschaeftsfuehrer-issues}" ;; *:/home/agent/.claude/projects) SESSIONS="${2%%:/home/agent/.claude/projects}" ;; ANDROID_SERIAL=*) ANDROID_SERIAL="${2#ANDROID_SERIAL=}" ;; GESCHAEFTSFUEHRER_RESUME=*) GESCHAEFTSFUEHRER_RESUME="${2#GESCHAEFTSFUEHRER_RESUME=}" ;; esac
                           shift
                         done
-                        export D REPO INPUT SKILLS ISSUES SESSIONS GESCHAEFTSFUEHRER_RESUME
+                        export D REPO INPUT SKILLS ISSUES SESSIONS GESCHAEFTSFUEHRER_RESUME ANDROID_SERIAL
                         [ -f "$D/agent.sh" ] && { bash "$D/agent.sh" || exit $?; }
                         [ -f "$D/stream.jsonl" ] && cat "$D/stream.jsonl"
                         exit 0 ;;

@@ -15,8 +15,9 @@ public class RunConfig {
 
     @Bean
     Limits limits(@Value("${geschaeftsfuehrer.runs.max-duration}") Duration total,
-            @Value("${geschaeftsfuehrer.runs.max-silence}") Duration silence) {
-        return new Limits(total, silence);
+            @Value("${geschaeftsfuehrer.runs.max-silence}") Duration silence,
+            @Value("${geschaeftsfuehrer.runs.phone-boot}") Duration phoneBoot) {
+        return new Limits(total, silence, phoneBoot);
     }
 
     @Bean
