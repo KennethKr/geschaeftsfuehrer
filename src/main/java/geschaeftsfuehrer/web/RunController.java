@@ -101,9 +101,26 @@ public class RunController {
         Run run = existing(runs.run(runId));
         model.addAttribute("run", run);
         model.addAttribute("filed", runs.filedBy(runId));
+        model.addAttribute("around", service.around(runId));
         // A running run's log arrives over the event stream, so that nothing is shown twice.
         model.addAttribute("log", run.running() ? "" : log.read(runId));
         return RUN;
+    }
+
+    /** What the run's phone shows now, while the run has one. */
+    @GetMapping(path = "/runs/{runId}/phone.png", produces = MediaType.IMAGE_PNG_VALUE)
+    @org.springframework.web.bind.annotation.ResponseBody
+    byte[] phoneScreen(@PathVariable long runId) {
+        return existing(service.phoneScreen(runId));
+    }
+
+    /** The phone's screen as a picture for the run page, which asks for it again every two seconds. */
+    @GetMapping("/runs/{runId}/phone")
+    String phone(@PathVariable long runId, Model model) {
+        existing(runs.run(runId));
+        model.addAttribute("runId", runId);
+        model.addAttribute("at", System.currentTimeMillis());
+        return "run :: phone";
     }
 
     /** The run's log as server-sent events: everything so far, then each new entry, then "done". */

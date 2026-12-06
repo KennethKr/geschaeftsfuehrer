@@ -471,6 +471,19 @@
       this.rect(sitter && this.beat % 2 ? COLOUR.glow : COLOUR.soft, x + 32, 133, 8, 2);
       this.rect(COLOUR.woodDark, x + 2, 154, 3, 8);
       this.rect(COLOUR.woodDark, x + 39, 154, 3, 8);
+      var has = sitter && sitter.figure;
+      if (has && has.phone) {
+        // the run's phone, lying on the desk, its screen lit while the agent works it
+        this.rect(COLOUR.screen, x + 21, 135, 5, 8);
+        this.rect(this.beat % 2 ? COLOUR.glow : COLOUR.busy, x + 22, 136, 3, 5);
+      }
+      if (has && has.database) {
+        // the run's database: a small drum beside the desk
+        this.rect(COLOUR.machine, x - 7, 146, 6, 14);
+        this.rect(COLOUR.soft, x - 7, 149, 6, 1);
+        this.rect(COLOUR.soft, x - 7, 153, 6, 1);
+        this.rect(this.beat % 2 ? COLOUR.glow : COLOUR.soft, x - 5, 157, 2, 1);
+      }
     }
     // names and what each is up to
     this.sorted().forEach(function (walker) {

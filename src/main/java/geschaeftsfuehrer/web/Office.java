@@ -12,6 +12,7 @@ import geschaeftsfuehrer.agent.BoardStore;
 import geschaeftsfuehrer.project.Project;
 import geschaeftsfuehrer.project.ProjectStore;
 import geschaeftsfuehrer.run.Run;
+import geschaeftsfuehrer.run.RunService;
 import geschaeftsfuehrer.run.RunLimits;
 import geschaeftsfuehrer.run.RunLog;
 
@@ -42,9 +43,11 @@ public class Office {
      * @param runId  the run it is working on, when it is at a desk
      * @param bubble the latest line of that run's log
      * @param url    where a click on the figure leads: its run when it works, otherwise the agent
+     * @param phone    whether its run has a phone of its own
+     * @param database whether its run has a database of its own
      */
     public record Figure(long agentId, String name, String room, String column, String note, Long runId,
-            Integer issue, String bubble, String url) {}
+            Integer issue, String bubble, String url, boolean phone, boolean database) {}
 
     /**
      * @param desks how many runs may go at once in this project: the office has that many desks
@@ -60,9 +63,11 @@ public class Office {
     private final RunLog log;
     private final Clock clock;
     private final RunLimits limits;
+    private final RunService runs;
 
     Office(AgentRows rows, BoardStore board, ProjectStore projects, RunLog log, Clock clock,
-            RunLimits limits) {
+            RunLimits limits, RunService runs) {
+        this.runs = runs;
         this.rows = rows;
         this.board = board;
         this.projects = projects;
@@ -98,12 +103,13 @@ public class Office {
         String room = room(row);
         if (room.equals(DESKS) && row.last() != null && row.last().running()) {
             Run run = row.last();
+            RunService.Around around = runs.around(run.id());
             return new Figure(agent.id(), agent.name(), room, agent.boardColumn(), row.doing(), run.id(),
-                    run.issueNumber(), latestLine(run.id()), "/runs/" + run.id());
+                    run.issueNumber(), latestLine(run.id()), "/runs/" + run.id(), around.phone(), around.database());
         }
         String note = room.equals(SICK_BAY) && agent.disabledReason() != null ? agent.disabledReason() : row.doing();
         return new Figure(agent.id(), agent.name(), room, agent.boardColumn(), note, null, null, null,
-                "/agents/" + agent.id());
+                "/agents/" + agent.id(), false, false);
     }
 
     private static String room(AgentRows.Row row) {

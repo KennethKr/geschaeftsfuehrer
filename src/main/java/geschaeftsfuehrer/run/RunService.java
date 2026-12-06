@@ -113,6 +113,24 @@ public class RunService {
     private final Environment environment;
     private final ExecutorService runs = Executors.newVirtualThreadPerTaskExecutor();
     private final Map<Long, AtomicBoolean> stopRequests = new ConcurrentHashMap<>();
+    /** What each running run has beside its agent, for whoever wants to show it. */
+    private final Map<Long, Around> around = new ConcurrentHashMap<>();
+
+    /** What a run has beside its agent: a phone, a database. */
+    public record Around(boolean phone, boolean database) {
+
+        public static final Around NOTHING = new Around(false, false);
+    }
+
+    /** What the run has beside its agent now; nothing once it has ended. */
+    public Around around(long runId) {
+        return around.getOrDefault(runId, Around.NOTHING);
+    }
+
+    /** What the run's phone shows now. Empty when the run has no phone, or it cannot say. */
+    public Optional<byte[]> phoneScreen(long runId) {
+        return around(runId).phone() ? sandbox.screen(runId) : Optional.empty();
+    }
 
     RunService(RunStore store, SessionStore sessions, RunLog log, GitWorkspace git, DockerSandbox sandbox,
             SupabaseStack stack, Limits limits, @Value("${geschaeftsfuehrer.runs.max-issues}") int maxIssues,
@@ -403,6 +421,7 @@ public class RunService {
         Prepared surrounded = prepared.environment().database()
                 ? prepared.with(stack.start(runId, stackProject(runId), entry -> log.append(runId, entry)))
                 : prepared;
+        around.put(runId, new Around(prepared.environment().phone(), prepared.environment().database()));
         log.append(runId, "Starting the agent in " + prepared.image() + "…");
         return surrounded;
     }
@@ -427,6 +446,7 @@ public class RunService {
 
     /** Stops what the run started beside the agent, and removes its network. */
     private void tearDown(long runId) {
+        around.remove(runId);
         if (Files.exists(stackProject(runId))) {
             stack.stop(stackProject(runId));
         }

@@ -29,7 +29,7 @@ public final class TestDocker {
                       build) echo "Step 1/1 : FROM fake"; [ -f "$D/build-fails" ] && exit 1; rm -f "$D/image-missing"; exit 0 ;;
                       network) [ "$2" = create ] && [ -f "$D/network-fails" ] && { echo "Error response from daemon: pool overlaps"; exit 1; }; exit 0 ;;
                       stop) touch "$D/stop-requested"; exit 0 ;;
-                      exec) [ -f "$D/phone-never-boots" ] && exit 1; echo 1; exit 0 ;;
+                      exec) case "$*" in *screencap*) printf 'PNG-OF-THE-SCREEN'; exit 0 ;; esac; [ -f "$D/phone-never-boots" ] && exit 1; echo 1; exit 0 ;;
                       inspect) echo 172.18.0.3; exit 0 ;;
                       run)
                         case "$*" in *--network-alias?phone*) [ -f "$D/phone-fails" ] && { echo "Unable to find image"; exit 125; }; exit 0 ;; esac

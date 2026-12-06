@@ -70,6 +70,17 @@ public final class Processes {
         return run(command, environment, directory, line -> { });
     }
 
+    /** Runs to the end and answers everything it printed as bytes, or nothing when it failed. */
+    static java.util.Optional<byte[]> bytes(List<String> command, Map<String, String> environment)
+            throws IOException, InterruptedException {
+        ProcessBuilder builder = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD);
+        builder.environment().putAll(environment);
+        Process process = builder.start();
+        process.getOutputStream().close();
+        byte[] output = process.getInputStream().readAllBytes();
+        return process.waitFor() == 0 ? java.util.Optional.of(output) : java.util.Optional.empty();
+    }
+
     static BufferedReader reader(Process process) {
         return new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
     }

@@ -523,6 +523,47 @@ class AgentsTest extends AppTestBase {
     }
 
     @Test
+    void whileARunHasAPhoneYouCanWatchItsScreenAndTheOfficeShowsIt() throws Exception {
+        androidBranch("with-android");
+        DOCKER.agent("echo '{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"m\",\"claude_code_version\":\"v\"}';"
+                + " while [ ! -f \"$D/stop-requested\" ]; do sleep 0.02; done; exit 143");
+        post(agents, "name", "Barmen", "skill", "" + skill, "kind", "schedule", "repo", "" + repo, "cron", MONDAYS,
+                "branch", "with-android", "appEnvironment", "true");
+        long run = runNow(agentId("Barmen"));
+        eventually(() -> assertThat(DOCKER.calls()).anyMatch(call -> call.startsWith("run --rm --name geschaeftsfuehrer-run-" + run)));
+
+        HttpResponse<byte[]> screen = http.send(request("/runs/" + run + "/phone.png").build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(screen.statusCode()).isEqualTo(200);
+        assertThat(screen.headers().firstValue("Content-Type")).hasValue("image/png");
+        assertThat(new String(screen.body())).isEqualTo("PNG-OF-THE-SCREEN");
+        assertThat(DOCKER.calls()).contains("exec geschaeftsfuehrer-run-" + run + "-phone /system/bin/screencap -p");
+        assertThat(get("/runs/" + run).body()).contains("hx-get=\"/runs/" + run + "/phone\"").contains("hx-trigger=\"every 2s\"");
+        assertThat(get("/runs/" + run + "/phone").body()).contains("<img").contains("src=\"/runs/" + run + "/phone.png?at=");
+        assertThat(get(project + "/office/figures").body()).contains("\"phone\":true").contains("\"database\":false");
+
+        post("/runs/" + run + "/stop");
+        awaitRuns();
+
+        assertThat(get("/runs/" + run + "/phone.png").statusCode()).isEqualTo(404);
+        assertThat(get("/runs/" + run).body()).doesNotContain("/phone\"");
+    }
+
+    @Test
+    void aRunWithoutAPhoneHasNothingToWatch() throws Exception {
+        long run = runNow(createdSweep());
+        awaitRuns();
+
+        assertThat(get("/runs/" + run + "/phone.png").statusCode()).isEqualTo(404);
+        assertThat(get("/runs/" + run).body()).doesNotContain("/phone\"");
+    }
+
+    private long createdSweep() {
+        createSweep("Sweep", MONDAYS);
+        return agentId("Sweep");
+    }
+
+    @Test
     void anEnvironmentThatWillNotStartIsNotHeldAgainstTheAgent() throws Exception {
         androidBranch("with-android");
         DOCKER.flag("phone-fails");

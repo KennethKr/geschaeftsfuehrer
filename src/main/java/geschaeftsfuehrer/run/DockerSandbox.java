@@ -288,6 +288,19 @@ public class DockerSandbox {
         log.accept("The phone is up.");
     }
 
+    /** What the run's phone shows now, as a PNG. Empty when it cannot say. */
+    public java.util.Optional<byte[]> screen(long runId) {
+        List<String> command = List.of(docker, "exec", phone(runId), "/system/bin/screencap", "-p");
+        try {
+            return Processes.bytes(command, colima.environment());
+        } catch (IOException e) {
+            return java.util.Optional.empty();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return java.util.Optional.empty();
+        }
+    }
+
     private boolean booted(long runId) throws SandboxFailed {
         Processes.Finished answer = docker("phone started?", line -> { },
                 "exec", phone(runId), "/system/bin/getprop", "sys.boot_completed");
