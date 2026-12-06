@@ -24,7 +24,15 @@ public final class Processes {
     private Processes() {}
 
     static Process start(List<String> command, Map<String, String> environment, Path directory) throws IOException {
+        return start(command, environment, directory, false);
+    }
+
+    private static Process start(List<String> command, Map<String, String> environment, Path directory,
+            boolean isolated) throws IOException {
         ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
+        if (isolated) {
+            builder.environment().clear();
+        }
         builder.environment().putAll(environment);
         if (directory != null) {
             builder.directory(directory.toFile());
@@ -37,7 +45,16 @@ public final class Processes {
     /** Runs to the end, handing each printed line to {@code onLine} as it appears. */
     static Finished run(List<String> command, Map<String, String> environment, Path directory,
             Consumer<String> onLine) throws IOException, InterruptedException {
-        Process process = start(command, environment, directory);
+        return run(start(command, environment, directory), onLine);
+    }
+
+    /** Runs with {@code environment} and nothing else of this process's environment. */
+    static Finished isolated(List<String> command, Map<String, String> environment, Path directory,
+            Consumer<String> onLine) throws IOException, InterruptedException {
+        return run(start(command, environment, directory, true), onLine);
+    }
+
+    private static Finished run(Process process, Consumer<String> onLine) throws IOException, InterruptedException {
         List<String> lines = new ArrayList<>();
         try (BufferedReader output = reader(process)) {
             for (String line = output.readLine(); line != null; line = output.readLine()) {

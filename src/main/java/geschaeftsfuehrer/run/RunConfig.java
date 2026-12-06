@@ -28,6 +28,12 @@ public class RunConfig {
     }
 
     @Bean
+    SupabaseStack supabaseStack(@Value("${geschaeftsfuehrer.supabase.command}") String supabase,
+            @Value("${geschaeftsfuehrer.docker.command}") String docker, Colima colima) {
+        return new SupabaseStack(supabase, docker, colima);
+    }
+
+    @Bean
     DockerSandbox dockerSandbox(@Value("${geschaeftsfuehrer.docker.command}") String docker,
             @Value("${geschaeftsfuehrer.data-dir}") Path dataDir, ClaudeToken claudeToken, Limits limits,
             Colima colima) {

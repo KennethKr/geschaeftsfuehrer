@@ -309,6 +309,65 @@ class RunsTest extends AppTestBase {
     }
 
     @Test
+    void aRunWithTheAppsEnvironmentOnARepoWithSupabaseGetsADatabaseOfItsOwnStartedFromTheDefaultBranchsConfig()
+            throws Exception {
+        String master = supabaseOnMaster("project_id = \"hello\"\n[api]\nport = 54321\n");
+        try {
+            DOCKER.agent("printf '%s %s %s' \"$SUPABASE_URL\" \"$SUPABASE_ANON_KEY\" \"$SUPABASE_DB_URL\" > \"$D/database-seen\"");
+
+            long run = Long.parseLong(post(project + "/runs", "issue", ISSUE_URL, "skill", Long.toString(skill),
+                    "environment", "true").uri().getPath().substring("/runs/".length()));
+            awaitFinished(run);
+
+            Path stack = DATA_DIR.resolve("runs/" + run + "/supabase-project").toAbsolutePath();
+            assertThat(Files.readString(stack.resolve("supabase/config.toml"))).contains("project_id = \"gf-run-" + run + "\"");
+            assertThat(SUPABASE.calls()).containsSubsequence(
+                    "start --workdir " + stack + " --network-id geschaeftsfuehrer-run-" + run
+                            + " --exclude studio,mailpit,logflare,vector,imgproxy,supavisor,postgres-meta",
+                    "stop --workdir " + stack + " --no-backup");
+            assertThat(DOCKER.calls()).anyMatch(call -> call.startsWith("inspect --format") && call.endsWith("supabase_kong_gf-run-" + run))
+                    .contains("network rm geschaeftsfuehrer-run-" + run);
+            assertThat(DOCKER.file("database-seen")).isEqualTo("http://172.18.0.3:8000 anon-key-for-tests"
+                    + " postgresql://postgres:postgres@supabase_db_gf-run-" + run + ":5432/postgres");
+            assertThat(Files.readString(DATA_DIR.resolve("runs/" + run + "/input/prompt.md"))).contains("## Your database")
+                    .contains("$SUPABASE_URL");
+            assertThat(get("/runs/" + run).body()).contains("Succeeded").contains("The database is up.");
+        } finally {
+            TestGit.git(GIT_REMOTE, "update-ref", "refs/heads/master", master);
+        }
+    }
+
+    @Test
+    void aDatabaseThatWillNotStartFailsTheRunBeforeTheAgentStarts() throws Exception {
+        String master = supabaseOnMaster("project_id = \"hello\"\n");
+        try {
+            SUPABASE.flag("start-fails");
+
+            long run = Long.parseLong(post(project + "/runs", "issue", ISSUE_URL, "skill", Long.toString(skill),
+                    "environment", "true").uri().getPath().substring("/runs/".length()));
+            awaitFinished(run);
+
+            assertThat(get("/runs/" + run).body()).contains("Failed").contains("The database could not be started");
+            assertThat(DOCKER.calls()).noneMatch(call -> call.startsWith("run --rm --name geschaeftsfuehrer-run-"));
+        } finally {
+            TestGit.git(GIT_REMOTE, "update-ref", "refs/heads/master", master);
+        }
+    }
+
+    /** Puts a Supabase config on the test remote's default branch. Answers the commit to put back afterwards. */
+    private static String supabaseOnMaster(String config) throws Exception {
+        String before = TestGit.git(GIT_REMOTE, "rev-parse", "master").strip();
+        Path work = TEMP.resolve("work-supabase-" + System.nanoTime());
+        TestGit.git(TEMP, "clone", "--quiet", GIT_REMOTE.toString(), work.toString());
+        Files.createDirectories(work.resolve("supabase/migrations"));
+        Files.writeString(work.resolve("supabase/config.toml"), config);
+        Files.writeString(work.resolve("supabase/migrations/0001_init.sql"), "create table hello (id int);\n");
+        TestGit.commit(work, "Add Supabase");
+        TestGit.git(work, "push", "--quiet", "origin", "master");
+        return before;
+    }
+
+    @Test
     void withoutItsVmTheAgentIsNotStarted() throws Exception {
         COLIMA.flag("stopped").flag("start-fails");
 

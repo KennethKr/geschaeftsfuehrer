@@ -79,8 +79,15 @@ public class RunService {
      * @param conversation  the conversation this run takes part in, or null for an agent that does not remember
      * @param latestComment the newest comment on the issue that is not Geschäftsführer's own; 0 when there is none
      */
+    private static final String SUPABASE_CONFIG = "supabase/config.toml";
+
     private record Prepared(Checkout checkout, String image, String fresh, Talk conversation, long latestComment,
-            AppEnvironment environment) {}
+            AppEnvironment environment, SupabaseStack.Started database) {
+
+        Prepared with(SupabaseStack.Started started) {
+            return new Prepared(checkout, image, fresh, conversation, latestComment, environment, started);
+        }
+    }
 
     /**
      * A remembering agent's conversation on the issue, as this run found it.
@@ -98,6 +105,7 @@ public class RunService {
     private final SessionStore sessions;
     private final RunLog log;
     private final GitWorkspace git;
+    private final SupabaseStack stack;
     private final DockerSandbox sandbox;
     private final Limits limits;
     private final int maxIssues;
@@ -107,8 +115,9 @@ public class RunService {
     private final Map<Long, AtomicBoolean> stopRequests = new ConcurrentHashMap<>();
 
     RunService(RunStore store, SessionStore sessions, RunLog log, GitWorkspace git, DockerSandbox sandbox,
-            Limits limits, @Value("${geschaeftsfuehrer.runs.max-issues}") int maxIssues, List<RunListener> listeners,
-            Environment environment) {
+            SupabaseStack stack, Limits limits, @Value("${geschaeftsfuehrer.runs.max-issues}") int maxIssues,
+            List<RunListener> listeners, Environment environment) {
+        this.stack = stack;
         this.store = store;
         this.sessions = sessions;
         this.log = log;
@@ -144,7 +153,7 @@ public class RunService {
         for (long runId : store.running()) {
             if (!stopRequests.containsKey(runId)) {
                 sandbox.stop(runId);
-                sandbox.removeNetwork(runId);
+                tearDown(runId);
                 store.finish(runId, RunStatus.INTERRUPTED,
                         "Geschäftsführer restarted while this run was in progress. Nothing was sent to GitHub.", null);
             }
@@ -162,15 +171,9 @@ public class RunService {
             Prepared prepared = prepare(runId, request);
             Attempt attempt;
             try {
-                sandbox.ensureNetwork(runId, entry -> log.append(runId, entry));
-                if (prepared.environment().phone()) {
-                    sandbox.startPhone(runId, log.directory(runId).resolve("input").resolve(AdbKey.PUBLIC).toAbsolutePath(),
-                            entry -> log.append(runId, entry));
-                }
-                log.append(runId, "Starting the agent in " + prepared.image() + "…");
-                attempt = converse(runId, request, prepared);
+                attempt = converse(runId, request, surround(runId, prepared));
             } finally {
-                sandbox.removeNetwork(runId);
+                tearDown(runId);
             }
             status = attempt.verdict().status();
             detail = attempt.verdict().detail();
@@ -355,18 +358,25 @@ public class RunService {
                 prompt = fresh;
             }
         }
-        AppEnvironment environment = request.starter().appEnvironment() ? AppEnvironment.of(checkout.repo()) : AppEnvironment.NONE;
-        String aboutTheEnvironment = environment.phone() ? RunPrompt.phone() : "";
+        AppEnvironment environment = request.starter().appEnvironment()
+                ? AppEnvironment.of(checkout.repo(), git.fileOn(request.repo(), checkout.baseBranch(), SUPABASE_CONFIG).orElse(null))
+                : AppEnvironment.NONE;
+        String aboutTheEnvironment = (environment.phone() ? RunPrompt.phone() : "")
+                + (environment.database() ? RunPrompt.database() : "");
         write(runId, prompt + aboutTheEnvironment);
-        writeInput(directory, request, environment);
+        writeInput(runId, directory, checkout, request, environment);
 
         sandbox.ensureEngine(entry -> log.append(runId, entry));
         String image = sandbox.ensureImage(request.baseImage(), entry -> log.append(runId, entry));
-        return new Prepared(checkout, image, fresh + aboutTheEnvironment, talk, latestComment, environment);
+        return new Prepared(checkout, image, fresh + aboutTheEnvironment, talk, latestComment, environment, null);
     }
 
-    /** The skill, a folder for issue drafts, and the key to the run's phone when it has one. */
-    private static void writeInput(Path directory, RunRequest request, AppEnvironment environment) throws RunFailed {
+    /**
+     * The skill, a folder for issue drafts, the key to the run's phone when it has one, and its
+     * database's project folder when it has one.
+     */
+    private void writeInput(long runId, Path directory, Checkout checkout, RunRequest request, AppEnvironment environment)
+            throws RunFailed {
         try {
             SkillFile.write(directory.resolve("skills"), request.skillName(), request.skillDescription(),
                     request.skillInstructions());
@@ -375,9 +385,38 @@ public class RunService {
             if (environment.phone()) {
                 AdbKey.write(directory.resolve("input"));
             }
+            if (environment.database()) {
+                stack.prepare(runId, directory, checkout.repo(), environment.supabaseConfig());
+            }
         } catch (IOException e) {
             throw new RunFailed("Could not write the run's input: " + e.getMessage());
         }
+    }
+
+    /** Gives the run its network, and the phone and database it is to have. Answers the run as it then is. */
+    private Prepared surround(long runId, Prepared prepared) throws SandboxFailed {
+        sandbox.ensureNetwork(runId, entry -> log.append(runId, entry));
+        if (prepared.environment().phone()) {
+            sandbox.startPhone(runId, log.directory(runId).resolve("input").resolve(AdbKey.PUBLIC).toAbsolutePath(),
+                    entry -> log.append(runId, entry));
+        }
+        Prepared surrounded = prepared.environment().database()
+                ? prepared.with(stack.start(runId, stackProject(runId), entry -> log.append(runId, entry)))
+                : prepared;
+        log.append(runId, "Starting the agent in " + prepared.image() + "…");
+        return surrounded;
+    }
+
+    private Path stackProject(long runId) {
+        return log.directory(runId).resolve("supabase-project").toAbsolutePath();
+    }
+
+    /** Stops what the run started beside the agent, and removes its network. */
+    private void tearDown(long runId) {
+        if (Files.exists(stackProject(runId))) {
+            stack.stop(stackProject(runId));
+        }
+        sandbox.removeNetwork(runId);
     }
 
     private Checkout checkOut(long runId, RunRequest request, String baseBranch, String branch) throws GitFailed {
@@ -400,7 +439,7 @@ public class RunService {
                 directory.resolve("skills"), directory.resolve("issues"), request.model(),
                 request.access().authorName(), request.access().authorEmail(),
                 talk == null ? null : new DockerSandbox.Conversation(talk.directory(), talk.resume()),
-                prepared.environment().phone());
+                prepared.environment().phone(), prepared.database());
     }
 
     /**

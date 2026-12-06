@@ -75,10 +75,17 @@ public class DockerSandbox {
     /**
      * What a container needs: the clone to work in, the prompt, the skills, somewhere to leave
      * issue drafts, the model to run on (null leaves that to the CLI), whose name its commits carry,
-     * and whether a phone of its own runs beside it.
+     * whether a phone of its own runs beside it, and the database of its own, or null.
      */
     public record Job(long runId, String image, Path repo, Path input, Path skills, Path issues, String model,
-            String authorName, String authorEmail, Conversation conversation, boolean phone) {}
+            String authorName, String authorEmail, Conversation conversation, boolean phone,
+            SupabaseStack.Started database) {
+
+        public Job(long runId, String image, Path repo, Path input, Path skills, Path issues, String model,
+                String authorName, String authorEmail, Conversation conversation, boolean phone) {
+            this(runId, image, repo, input, skills, issues, model, authorName, authorEmail, conversation, phone, null);
+        }
+    }
 
     /**
      * A conversation the agent's session is kept in, so a later run can continue it.
@@ -366,6 +373,11 @@ public class DockerSandbox {
         if (job.phone()) {
             // adb sends these commands to the run's phone, and signs in with the run's key, which sits in the input.
             command.addAll(List.of("--env", "ANDROID_SERIAL=phone:5555", "--env", "ADB_VENDOR_KEYS=/geschaeftsfuehrer/" + AdbKey.PRIVATE));
+        }
+        if (job.database() != null) {
+            command.addAll(List.of("--env", "SUPABASE_URL=" + job.database().url(),
+                    "--env", "SUPABASE_ANON_KEY=" + job.database().anonKey(),
+                    "--env", "SUPABASE_DB_URL=" + job.database().databaseUrl()));
         }
         if (job.conversation() != null) {
             command.addAll(List.of("--volume", job.conversation().directory() + ":/home/agent/.claude/projects"));

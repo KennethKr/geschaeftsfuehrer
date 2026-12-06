@@ -17,14 +17,14 @@ class AppEnvironmentTest {
     void aRepoWithAnAndroidAppGetsAPhone() throws Exception {
         manifest("app/android/app/src/main/AndroidManifest.xml");
 
-        assertThat(AppEnvironment.of(repo).phone()).isTrue();
+        assertThat(AppEnvironment.of(repo, null).phone()).isTrue();
     }
 
     @Test
     void aRepoWithoutOneGetsNoPhone() throws Exception {
         Files.writeString(repo.resolve("README.md"), "# A web app\n");
 
-        assertThat(AppEnvironment.of(repo).phone()).isFalse();
+        assertThat(AppEnvironment.of(repo, null).phone()).isFalse();
     }
 
     @Test
@@ -33,7 +33,7 @@ class AppEnvironmentTest {
         manifest("node_modules/some-library/android/src/main/AndroidManifest.xml");
         manifest(".git/AndroidManifest.xml");
 
-        assertThat(AppEnvironment.of(repo).phone()).isFalse();
+        assertThat(AppEnvironment.of(repo, null).phone()).isFalse();
     }
 
     private void manifest(String path) throws Exception {

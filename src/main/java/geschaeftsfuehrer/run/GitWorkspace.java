@@ -109,6 +109,18 @@ public class GitWorkspace {
                 copy, "fetch", "--quiet", "--prune", "--no-tags", url(repo), "+refs/heads/*:refs/heads/*");
     }
 
+    /**
+     * A file as it is on a branch of the daemon's own copy of the repo, which no agent can change.
+     * Empty when the branch has no such file. Call after a checkout, which brings the copy up to date.
+     */
+    public java.util.Optional<String> fileOn(RepoRef repo, String branch, String path) throws GitFailed {
+        Path kept = kept(repo);
+        synchronized (locks.computeIfAbsent(kept, copy -> new Object())) {
+            Processes.Finished shown = run("show", Map.of(), null, "--git-dir=" + kept, "show", branch + ":" + path);
+            return shown.ok() ? java.util.Optional.of(shown.output() + "\n") : java.util.Optional.empty();
+        }
+    }
+
     /** Takes the agent's commits out of its clone. Answers how many there are. */
     public int collect(Checkout checkout) throws GitFailed {
         String ref = "refs/heads/" + checkout.branch();

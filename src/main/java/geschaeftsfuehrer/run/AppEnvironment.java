@@ -12,16 +12,28 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * What a run's own environment holds, read from the repo it works on: a phone when the repo has an
- * Android app. Nothing is asked of the person; the repo decides.
+ * Android app, and a database when its default branch has a Supabase config. Nothing is asked of the
+ * person; the repo decides.
+ *
+ * @param supabaseConfig the default branch's {@code supabase/config.toml}, or null when there is none
  */
-public record AppEnvironment(boolean phone) {
+public record AppEnvironment(boolean phone, String supabaseConfig) {
 
-    static final AppEnvironment NONE = new AppEnvironment(false);
+    static final AppEnvironment NONE = new AppEnvironment(false, null);
+
+    public boolean database() {
+        return supabaseConfig != null;
+    }
+
+    /** What the repo calls for: {@code supabaseConfig} as it is on the default branch, or null. */
+    static AppEnvironment of(Path repo, String supabaseConfig) {
+        return new AppEnvironment(hasAndroidApp(repo), supabaseConfig);
+    }
 
     /** Folders that hold build output, dependencies or git's own files, not the repo's app. */
     private static final Set<String> NOT_THE_APP = Set.of(".git", "build", "node_modules", ".gradle", ".dart_tool", "Pods");
 
-    static AppEnvironment of(Path repo) {
+    private static boolean hasAndroidApp(Path repo) {
         AtomicBoolean android = new AtomicBoolean();
         try {
             Files.walkFileTree(repo, new SimpleFileVisitor<>() {
@@ -44,6 +56,6 @@ public record AppEnvironment(boolean phone) {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        return new AppEnvironment(android.get());
+        return android.get();
     }
 }

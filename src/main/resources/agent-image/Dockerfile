@@ -15,6 +15,7 @@ RUN command -v apt-get >/dev/null \
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git jq ripgrep python3 python3-venv xz-utils adb \
+        postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
 # A Node only the Claude CLI uses, out of the way of whichever Node the repo itself needs.
@@ -32,6 +33,12 @@ RUN arch="$(dpkg --print-architecture)" && case "$arch" in amd64) arch=x64 ;; es
         'if head -c 2 "$cli" | grep -q "#!"; then exec /opt/geschaeftsfuehrer/node/bin/node "$cli" "$@"; fi' \
         'exec "$cli" "$@"' > /usr/local/bin/claude \
     && chmod +x /usr/local/bin/claude
+
+# The Supabase CLI, for applying migrations to the run's own database. Pinned, like the Claude CLI.
+ARG SUPABASE_VERSION=2.90.0
+RUN arch="$(dpkg --print-architecture)" \
+    && curl -fsSL "https://github.com/supabase/cli/releases/download/v${SUPABASE_VERSION}/supabase_linux_${arch}.tar.gz" \
+        | tar -xz -C /usr/local/bin supabase
 
 # crapper (risky functions), dryer (duplication) and mutator (mutation testing), pinned to
 # exact commits. They use the repo's own toolchain to measure coverage and run tests.

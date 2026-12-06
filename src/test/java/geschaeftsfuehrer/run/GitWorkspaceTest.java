@@ -292,4 +292,17 @@ class GitWorkspaceTest {
                 .containsEntry("GIT_CONFIG_KEY_0", "safe.bareRepository")
                 .containsEntry("GIT_CONFIG_VALUE_0", "explicit");
     }
+
+    @Test
+    void readsAFileAsItIsOnTheDefaultBranchWhateverTheRunsBranchHolds() throws Exception {
+        Checkout first = git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("first")));
+        Files.writeString(first.repo().resolve("README.md"), "changed by an agent\n");
+        TestGit.commit(first.repo(), "Change the readme");
+        git.collect(first);
+        git.push(TOKEN, HELLO, first);
+        git.checkOut(TOKEN, HELLO, "main", BRANCH, Files.createDirectories(temp.resolve("second")));
+
+        assertThat(git.fileOn(HELLO, "main", "README.md")).contains("# Hello-World\n");
+        assertThat(git.fileOn(HELLO, "main", "supabase/config.toml")).isEmpty();
+    }
 }

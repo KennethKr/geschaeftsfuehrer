@@ -200,6 +200,27 @@ public final class RunPrompt {
                 """;
     }
 
+    /** What an agent with a database of its own needs to know about it. */
+    public static String database() {
+        return """
+                ## Your database
+
+                A Supabase of your own runs beside you for this run, and is thrown away when the run ends. It was \
+                started from the repo's supabase folder: the migrations and seed on your branch are applied, and \
+                the functions are served from your checkout.
+
+                - `$SUPABASE_URL` and `$SUPABASE_ANON_KEY` are what the app needs. Build the app with them: the \
+                address works from your phone too, where names do not.
+                - `$SUPABASE_DB_URL` reaches the database itself, for `psql` or \
+                `supabase migration up --db-url "$SUPABASE_DB_URL"` after you add a migration.
+                - The test logins are in supabase/config.toml, under [auth.sms.test_otp] and similar. No SMS or \
+                e-mail leaves this database.
+                - Its config.toml is the one on the default branch. Changes you make to it in your branch take \
+                effect after a person merges them; say so if your work needs one.
+
+                """;
+    }
+
     private static void block(StringBuilder prompt, String kind, String boundary, String heading, String text) {
         prompt.append("----- BEGIN ").append(kind).append(' ').append(boundary).append(' ').append(heading)
                 .append(" -----\n")
