@@ -30,6 +30,30 @@ mvn -q -DskipTests package && java -jar target/geschaeftsfuehrer-0.1.0-SNAPSHOT.
 
 Then open <http://127.0.0.1:8080>. The front page is the dashboard: what is running, what waits, and what needs you, across every project. State lives in `data/geschaeftsfuehrer.db`. Test with `mvn test`.
 
+## Linux, and Windows through WSL2
+
+Geschäftsführer is built and used on macOS. It should run on Linux, and on Windows inside WSL2 (Ubuntu
+there is ordinary Linux), with three changes, but nobody has tried that yet:
+
+- **Docker instead of Colima.** Install Docker (in WSL2: Docker Desktop's WSL integration, or Docker
+  installed inside WSL) and start Geschäftsführer with an empty Colima command. Runs then use that Docker,
+  without Colima's separate VM.
+- **Tokens from the environment.** There is no macOS keychain, so switch it off and pass the tokens as
+  variables, from a password manager or a file only you can read:
+
+  ```bash
+  export GESCHAEFTSFUEHRER_GITHUB_TOKEN=… GESCHAEFTSFUEHRER_CLAUDE_TOKEN=…
+  java -jar target/geschaeftsfuehrer-0.1.0-SNAPSHOT.jar \
+      --geschaeftsfuehrer.colima.command= \
+      --geschaeftsfuehrer.github.keychain=false --geschaeftsfuehrer.claude.keychain=false
+  ```
+
+- **No GitHub App and no phones.** A GitHub App's private key is kept in the macOS keychain, so projects
+  act as you, with your token. Phones need a kernel module only Geschäftsführer's own Colima VM can load;
+  runs with the app's environment still get their database.
+
+Native Windows, outside WSL2, is not supported.
+
 ## GitHub token
 
 Geschäftsführer reads a personal access token from the macOS keychain. Store it once; the command prompts for the token, so it never lands in your shell history:
