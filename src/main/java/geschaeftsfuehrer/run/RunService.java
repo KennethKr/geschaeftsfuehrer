@@ -358,13 +358,7 @@ public class RunService {
                 prompt = fresh;
             }
         }
-        AppEnvironment environment = request.starter().appEnvironment()
-                ? AppEnvironment.of(checkout.repo(), git.fileOn(request.repo(), checkout.baseBranch(), SUPABASE_CONFIG).orElse(null))
-                : AppEnvironment.NONE;
-        if (environment.phone() && !sandbox.canRunPhones()) {
-            log.append(runId, "The repo has an Android app, but phones need Geschäftsführer's own Colima VM, so this run has none.");
-            environment = environment.withoutPhone();
-        }
+        AppEnvironment environment = environmentFor(runId, request, checkout);
         String aboutTheEnvironment = (environment.phone() ? RunPrompt.phone(System.getProperty("os.arch")) : "")
                 + (environment.database() ? RunPrompt.database() : "");
         write(runId, prompt + aboutTheEnvironment);
@@ -411,6 +405,20 @@ public class RunService {
                 : prepared;
         log.append(runId, "Starting the agent in " + prepared.image() + "…");
         return surrounded;
+    }
+
+    /** What the run's own environment holds: what the repo calls for, if the run is to have it, and can. */
+    private AppEnvironment environmentFor(long runId, RunRequest request, Checkout checkout) throws GitFailed {
+        if (!request.starter().appEnvironment()) {
+            return AppEnvironment.NONE;
+        }
+        AppEnvironment environment = AppEnvironment.of(checkout.repo(),
+                git.fileOn(request.repo(), checkout.baseBranch(), SUPABASE_CONFIG).orElse(null));
+        if (environment.phone() && !sandbox.canRunPhones()) {
+            log.append(runId, "The repo has an Android app, but phones need Geschäftsführer's own Colima VM, so this run has none.");
+            return environment.withoutPhone();
+        }
+        return environment;
     }
 
     private Path stackProject(long runId) {
