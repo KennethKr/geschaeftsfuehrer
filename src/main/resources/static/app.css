@@ -260,4 +260,4 @@ dd { margin: 0; }
 .log { font: 12.5px/1.6 var(--mono); }
 
 /* The run's phone, live on the run page. */
-img.phone { display: block; width: 270px; max-width: 100%; border-radius: 22px; border: 8px solid #23232b; background: #23232b; }
+img.phone { display: block; width: 270px; max-width: 100%; aspect-ratio: 1080 / 2400; border-radius: 22px; border: 8px solid #23232b; background: #23232b; }

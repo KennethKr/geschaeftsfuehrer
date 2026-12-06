@@ -114,15 +114,6 @@ public class RunController {
         return existing(service.phoneScreen(runId));
     }
 
-    /** The phone's screen as a picture for the run page, which asks for it again every two seconds. */
-    @GetMapping("/runs/{runId}/phone")
-    String phone(@PathVariable long runId, Model model) {
-        existing(runs.run(runId));
-        model.addAttribute("runId", runId);
-        model.addAttribute("at", System.currentTimeMillis());
-        return "run :: phone";
-    }
-
     /** The run's log as server-sent events: everything so far, then each new entry, then "done". */
     @GetMapping(path = "/runs/{runId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     SseEmitter events(@PathVariable long runId) {

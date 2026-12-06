@@ -48,9 +48,18 @@
     <th:block th:if="${run.running() and around.phone()}">
         <h2>The phone</h2>
         <p class="hint">The run's phone as it is now, as the agent sees it.</p>
-        <div class="phone" th:attr="hx-get=@{/runs/{id}/phone(id=${run.id()})}" hx-trigger="every 2s">
-            <img th:fragment="phone" class="phone" th:src="@{/runs/{id}/phone.png(id=${runId} ?: ${run.id()},at=${at} ?: 0)}" alt="The run's phone">
-        </div>
+        <img class="phone" th:src="@{/runs/{id}/phone.png(id=${run.id()})}"
+             th:attr="data-screen=@{/runs/{id}/phone.png(id=${run.id()})}" alt="The run's phone">
+        <script>
+            // Every two seconds, load the screen afresh and show it once it has arrived, so the phone never blinks empty.
+            (function (img) {
+                setInterval(function () {
+                    var next = new Image();
+                    next.onload = function () { img.src = next.src; };
+                    next.src = img.dataset.screen + "?at=" + Date.now();
+                }, 2000);
+            })(document.currentScript.previousElementSibling);
+        </script>
     </th:block>
 
     <th:block th:unless="${filed.isEmpty()}">

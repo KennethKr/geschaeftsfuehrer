@@ -538,8 +538,9 @@ class AgentsTest extends AppTestBase {
         assertThat(screen.headers().firstValue("Content-Type")).hasValue("image/png");
         assertThat(new String(screen.body())).isEqualTo("PNG-OF-THE-SCREEN");
         assertThat(DOCKER.calls()).contains("exec geschaeftsfuehrer-run-" + run + "-phone /system/bin/screencap -p");
-        assertThat(get("/runs/" + run).body()).contains("hx-get=\"/runs/" + run + "/phone\"").contains("hx-trigger=\"every 2s\"");
-        assertThat(get("/runs/" + run + "/phone").body()).contains("<img").contains("src=\"/runs/" + run + "/phone.png?at=");
+        // The next picture is loaded before it replaces the last, so the phone never blinks empty.
+        assertThat(get("/runs/" + run).body()).contains("data-screen=\"/runs/" + run + "/phone.png\"")
+                .contains("next.onload");
         assertThat(get(project + "/office/figures").body()).contains("\"phone\":true").contains("\"database\":false");
 
         post("/runs/" + run + "/stop");
