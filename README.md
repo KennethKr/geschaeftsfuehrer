@@ -82,8 +82,8 @@ without it Claude asks.
 
 ## Agents that run the app
 
-An agent can be given the app's environment: tick **Its runs get: a phone and a database of its own** on the
-agent, or the box on the run form. Each run then gets, on a network of its own:
+An agent can be given the app's environment: tick **Give its runs the app's environment** on the agent, or
+the box on the run form. Each run then gets, on a network of its own:
 
 - **A phone**, when the repo has an Android app: Android 14 in a container, which the agent drives with
   adb. The agent can't become root on it, and only that run's agent can reach it.

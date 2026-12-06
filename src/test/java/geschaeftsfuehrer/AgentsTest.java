@@ -519,7 +519,7 @@ class AgentsTest extends AppTestBase {
 
         assertThat(jdbc.sql("select app_environment from agent where name = 'Barmen'").query(Boolean.class).single()).isTrue();
         assertThat(get("/agents/" + agentId("Barmen")).body())
-                .contains("<option value=\"true\" selected=\"selected\">A phone and a database of its own");
+                .containsPattern("<input type=\"checkbox\" name=\"appEnvironment\" value=\"true\" checked=\"checked\">\\s*Give its runs the app's environment");
     }
 
     @Test

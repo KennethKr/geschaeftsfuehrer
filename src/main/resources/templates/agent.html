@@ -126,12 +126,8 @@
         </fieldset>
         <p class="problem" th:if="${problems['kind']}" th:text="${problems['kind']}">problem</p>
 
-        <label>Its runs get
-            <select name="appEnvironment">
-                <option value="false">The repo's code</option>
-                <option value="true" th:selected="${form.appEnvironment()}">A phone and a database of its own, when the repo has an app</option>
-            </select>
-        </label>
+        <label class="inline"><input type="checkbox" name="appEnvironment" value="true" th:checked="${form.appEnvironment()}">
+            Give its runs the app's environment: a phone and a database, when the repo has them</label>
         <p class="hint">For agents that should start the app and look at it, such as a developer or a tester. The
             repo decides what there is: a phone when it has an Android app. Each run gets its own, and it is thrown
             away when the run ends.</p>
