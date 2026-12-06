@@ -21,6 +21,11 @@ public record AppEnvironment(boolean phone, String supabaseConfig) {
 
     static final AppEnvironment NONE = new AppEnvironment(false, null);
 
+    /** The same, without the phone: for where no phone can run. */
+    AppEnvironment withoutPhone() {
+        return new AppEnvironment(false, supabaseConfig);
+    }
+
     public boolean database() {
         return supabaseConfig != null;
     }

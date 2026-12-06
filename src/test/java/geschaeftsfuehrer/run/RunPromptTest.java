@@ -148,4 +148,10 @@ class RunPromptTest {
                 new RunPrompt.Workspace("geschaeftsfuehrer/issue-42", "main", false), null, List.of(), "b0undary"))
                 .contains("`React: +1`");
     }
+
+    @Test
+    void thePhoneSectionNamesThePhonesRealArchitecture() {
+        assertThat(RunPrompt.phone("aarch64")).contains("Build it for arm64").contains("--target-platform android-arm64");
+        assertThat(RunPrompt.phone("amd64")).contains("Build it for x86_64").contains("--target-platform android-x64");
+    }
 }

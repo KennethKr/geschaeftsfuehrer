@@ -41,4 +41,14 @@ class AppEnvironmentTest {
         Files.createDirectories(file.getParent());
         Files.writeString(file, "<manifest/>\n");
     }
+
+    @Test
+    void whereNoPhoneCanRunTheRepoGetsOnlyItsDatabase() throws Exception {
+        manifest("app/android/app/src/main/AndroidManifest.xml");
+
+        AppEnvironment environment = AppEnvironment.of(repo, "project_id = \"x\"\n").withoutPhone();
+
+        assertThat(environment.phone()).isFalse();
+        assertThat(environment.database()).isTrue();
+    }
 }

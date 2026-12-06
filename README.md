@@ -64,7 +64,7 @@ security add-generic-password -U -s geschaeftsfuehrer-claude -a "$USER" -w
 
 ## Running a skill
 
-Runs need [Colima](https://github.com/abiosoft/colima) and the Docker command line (`brew install colima docker`). Geschäftsführer starts its own Colima VM, called `geschaeftsfuehrer`, the first time a run needs it: 24 GB of memory, and only the `data` folder of your Mac mounted into it. Your own Docker setup is left alone. The first run builds the `geschaeftsfuehrer-agent` image, which takes a few minutes.
+Runs need [Colima](https://github.com/abiosoft/colima) and the Docker command line (`brew install colima docker`). Geschäftsführer starts its own Colima VM, called `geschaeftsfuehrer`, the first time a run needs it: 24 GB of memory, and only the `data` folder of your Mac mounted into it. Your own Docker setup is left alone. Not on a Mac, or would rather not use Colima? Set `geschaeftsfuehrer.colima.command=` (empty): runs then use whatever Docker the machine has, without the VM's isolation and without phones. The first run builds the `geschaeftsfuehrer-agent` image, which takes a few minutes.
 
 
 - **On an issue:** on a project's Runs tab, paste an issue URL, choose a skill and press "Run now". The run works on the issue's own branch, `geschaeftsfuehrer/issue-<n>`, comments its result on the issue, and opens or updates a pull request if it committed anything. A later run on the same issue continues that branch.

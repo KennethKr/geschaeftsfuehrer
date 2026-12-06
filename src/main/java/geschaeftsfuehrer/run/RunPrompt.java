@@ -181,8 +181,13 @@ public final class RunPrompt {
         return prompt;
     }
 
-    /** What an agent with a phone of its own needs to know about it. */
-    public static String phone() {
+    /**
+     * What an agent with a phone of its own needs to know about it.
+     *
+     * @param machine the machine's architecture, as Java names it; the phone has the same
+     */
+    public static String phone(String machine) {
+        boolean arm = machine.equals("aarch64") || machine.equals("arm64");
         return """
                 ## Your phone
 
@@ -194,12 +199,13 @@ public final class RunPrompt {
                 Tap with `adb shell input tap X Y`, type with `adb shell input text`, and look with \
                 `adb exec-out screencap -p > /tmp/screen.png`, then read the picture.
                 - How to build the app is in the repo's own instructions (its CLAUDE.md or README). Build it for \
-                arm64: the phone is Android 14 on arm64, without Google Play services.
+                %s: the phone is Android 14 on %s, without Google Play services. For Flutter that is \
+                `--target-platform android-%s`.
                 - You are not root on the phone, and do not need to be.
                 - Save the screenshots worth showing as PNG files in /geschaeftsfuehrer-screenshots, with names \
                 that say what they show. Up to ten are shown in your comment on the issue.
 
-                """;
+                """.formatted(arm ? "arm64" : "x86_64", arm ? "arm64" : "x86_64", arm ? "arm64" : "x64");
     }
 
     /** What an agent with a database of its own needs to know about it. */

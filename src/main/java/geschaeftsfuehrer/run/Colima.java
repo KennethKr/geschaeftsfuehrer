@@ -13,6 +13,9 @@ import geschaeftsfuehrer.run.DockerSandbox.SandboxFailed;
  * The Linux VM every run happens in: Geschäftsführer's own Colima profile, apart from whatever
  * Docker the person uses for their own work. It sees only the data folder of the Mac, so an
  * agent that got out of its container would still find nothing else of the person's.
+ *
+ * <p>Colima is optional. Without it (an empty command), runs use whatever Docker the machine has,
+ * and get no phone: only a VM Geschäftsführer controls can load the kernel module Android needs.
  */
 public class Colima {
 
@@ -36,8 +39,16 @@ public class Colima {
         this.home = home;
     }
 
+    /** Whether runs can have a phone: only in Geschäftsführer's own VM. */
+    public boolean canRunPhones() {
+        return !colima.isBlank();
+    }
+
     /** Starts the VM if it is not running, and makes sure Android's kernel module is loaded. */
     public synchronized void ensureRunning(Consumer<String> log) throws SandboxFailed {
+        if (colima.isBlank()) {
+            return;
+        }
         if (!colima("status", line -> { }, "status", PROFILE)) {
             log.accept("Starting Geschäftsführer's Colima VM…");
             if (!colima("start", log, "start", PROFILE, "--activate=false", "--vm-type", "vz", "--cpus", "8",
@@ -52,6 +63,9 @@ public class Colima {
 
     /** Points docker at this VM, whatever the person's own docker is set to. */
     public Map<String, String> environment() {
+        if (colima.isBlank()) {
+            return Map.of();
+        }
         return Map.of("DOCKER_HOST", "unix://" + home.resolve(".colima/" + PROFILE + "/docker.sock"));
     }
 

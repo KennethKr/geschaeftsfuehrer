@@ -134,6 +134,11 @@ public class DockerSandbox {
         this.colima = colima;
     }
 
+    /** Whether runs can have a phone here. */
+    public boolean canRunPhones() {
+        return colima.canRunPhones();
+    }
+
     /** Makes sure the VM runs happen in is up. Call before anything else docker is asked to do for a run. */
     public void ensureEngine(Consumer<String> log) throws SandboxFailed {
         colima.ensureRunning(log);

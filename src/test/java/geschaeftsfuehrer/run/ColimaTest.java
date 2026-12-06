@@ -73,4 +73,16 @@ class ColimaTest {
         assertThat(colima.environment())
                 .containsEntry("DOCKER_HOST", "unix://" + temp.resolve("home/.colima/geschaeftsfuehrer/docker.sock"));
     }
+
+    @Test
+    void withoutColimaRunsUseWhateverDockerThereIsAndGetNoPhone() throws Exception {
+        Colima none = new Colima("", temp.resolve("data"), 24, temp.resolve("home"));
+
+        none.ensureRunning(log::add);
+
+        assertThat(none.environment()).isEmpty();
+        assertThat(none.canRunPhones()).isFalse();
+        assertThat(colima.canRunPhones()).isTrue();
+        assertThat(log).isEmpty();
+    }
 }

@@ -119,4 +119,9 @@ class SupabaseStackTest {
         return config.lines().filter(line -> line.matches("\\s*\\w*port = \\d+"))
                 .map(line -> Integer.parseInt(line.replaceAll("\\D", ""))).toList();
     }
+
+    @Test
+    void theCliIsFoundOnTheDaemonsOwnPath() {
+        assertThat(SupabaseStack.path()).isEqualTo(System.getenv("PATH"));
+    }
 }

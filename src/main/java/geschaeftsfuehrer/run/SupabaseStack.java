@@ -107,6 +107,11 @@ public class SupabaseStack {
         }
     }
 
+    /** Where the CLI and docker are found: the daemon's own path, which holds no secrets. */
+    static String path() {
+        return System.getenv("PATH");
+    }
+
     private static String project(long runId) {
         return "gf-run-" + runId;
     }
@@ -116,7 +121,7 @@ public class SupabaseStack {
         command.addAll(List.of(arguments));
         Map<String, String> environment = new HashMap<>(colima.environment());
         environment.put("HOME", System.getProperty("user.home"));
-        environment.put("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin");
+        environment.put("PATH", path());
         return run(command, environment, log, true);
     }
 

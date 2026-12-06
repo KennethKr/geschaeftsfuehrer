@@ -361,7 +361,11 @@ public class RunService {
         AppEnvironment environment = request.starter().appEnvironment()
                 ? AppEnvironment.of(checkout.repo(), git.fileOn(request.repo(), checkout.baseBranch(), SUPABASE_CONFIG).orElse(null))
                 : AppEnvironment.NONE;
-        String aboutTheEnvironment = (environment.phone() ? RunPrompt.phone() : "")
+        if (environment.phone() && !sandbox.canRunPhones()) {
+            log.append(runId, "The repo has an Android app, but phones need Geschäftsführer's own Colima VM, so this run has none.");
+            environment = environment.withoutPhone();
+        }
+        String aboutTheEnvironment = (environment.phone() ? RunPrompt.phone(System.getProperty("os.arch")) : "")
                 + (environment.database() ? RunPrompt.database() : "");
         write(runId, prompt + aboutTheEnvironment);
         writeInput(runId, directory, checkout, request, environment);
