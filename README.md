@@ -85,14 +85,21 @@ without it Claude asks.
 An agent can be given the app's environment: tick **Give its runs the app's environment** on the agent, or
 the box on the run form. Each run then gets, on a network of its own:
 
-- **A phone**, when the repo has an Android app: Android 14 in a container, which the agent drives with
-  adb. The agent can't become root on it, and only that run's agent can reach it.
+- **A phone**, when the repo has an Android app: Android 14 in a container, the size of a typical phone
+  today (1080 × 2400 at 420 dpi), which the agent drives with adb. The agent can't become root on it, and
+  only that run's agent can reach it. Phones need Geschäftsführer's own Colima VM.
 - **A database**, when the repo's default branch has a Supabase config: a Supabase stack started from the
   repo, with the branch's migrations, seed and functions, and the default branch's `config.toml`.
 
 Both are thrown away when the run ends. How to build the app against them is the repo's own business, in
 its `CLAUDE.md`. Screenshots the agent saves are pushed to a `geschaeftsfuehrer/screenshots` branch of the
-repo and shown in its comment on the issue. Give the repo a development seed (`supabase/seed.sql`) with a
+repo and shown in its comment on the issue.
+
+While a run has a phone you can watch it: the run's page shows the phone's screen live, as the agent taps
+through the app. In the office, an agent whose run has a phone has it lit on its desk, and a run with a
+database has a small drum beside the desk.
+
+Give the repo a development seed (`supabase/seed.sql`) with a
 test login and something to look at, or the agent starts from an empty database.
 
 ## Any language: a base image per repo
